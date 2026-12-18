@@ -102,3 +102,29 @@ def test_hold_and_wait_with_mishearings():
 def test_misheard_words_not_keys_outside_press():
     # "free" and "ah" only count straight after a verb
     assert [(o.key, o.label) for o in parse_menu("for a free quote press one")] == [("1", "a free quote")]
+
+
+def test_number_first_list_fedex_style():
+    # live caption from a real call (FedEx), with "four" heard as "for"
+    t = ("three shipments status and delivery information for billing and payments "
+         "five find a fedex location six get rates or seven more")
+    got = {o.key: o.label for o in parse_menu(t)}
+    assert got == {"3": "shipments status and delivery information", "4": "billing and payments",
+                   "5": "find a fedex location", "6": "get rates", "7": "more"}
+
+
+def test_number_first_needs_a_real_sequence():
+    assert parse_menu("it takes three or four days and costs five dollars") == []
+    assert parse_menu("one two three four") == []           # counting, no labels
+    assert parse_menu("my order number is one two three") == []
+
+
+def test_filler_labels_dropped():
+    assert parse_menu("sorry press one") == []
+    assert [(o.key, o.label) for o in parse_menu("sorry for billing press one")] == [("1", "billing")]
+
+
+def test_number_first_list_split_across_phrases():
+    got = {o.key: o.label for o in parse_menu("to track a package one track two schedule a pickup")}
+    assert got == {"1": "track", "2": "schedule a pickup"}
+    assert parse_menu("i have two kids and three dogs") == []

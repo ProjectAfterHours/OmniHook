@@ -95,7 +95,8 @@ def _clean_label(words: list[str]) -> str:
     words = _trim_preamble(words)
     t = " ".join(words).strip()
     t = re.sub(r"\b(say \w+( \w+)? or|or say \w+( \w+)?|please|now|at any time|or|and)$", "", t).strip()
-    t = re.sub(r"^(please |or |and |otherwise |else )+", "", t).strip()
+    t = re.sub(r"^(please |or |and |otherwise |else |sorry |okay |ok |um |uh |so |well |"
+               r"alright |thanks |thank you |oh )+", "", t).strip()
     for lead in LEADS:
         if t.startswith(lead + " "):
             t = t[len(lead) + 1:]
@@ -129,11 +130,70 @@ def _keys(words: list[str]):
     return out
 
 
+FILLER = {"sorry", "okay", "ok", "please", "thanks", "thank", "you", "um", "uh", "hello", "hi",
+          "yes", "no", "so", "now", "again", "the", "a", "an", "i'm", "im", "oh", "well", "alright"}
+# Spoken digits in a number-first list ("three shipment status … four billing …").
+# "for"/"to"/"won"/"ate" only count where the sequence expects that number.
+LIST_DIGITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+               "seven": 7, "eight": 8, "nine": 9}
+LIST_SOUNDALIKE = {"won": 1, "to": 2, "too": 2, "for": 4, "free": 3, "tree": 3, "ate": 8, "sex": 6}
+
+
+def _is_filler(label: str) -> bool:
+    return all(w in FILLER for w in label.split())
+
+
+def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
+    """'three shipments status … for billing and payments five find a fedex
+    location six get rates or seven more' → [(3, …), (4, …), (5, …), (6, …), (7, …)].
+    Needs three or more numbers counting up by one (or two starting at one),
+    each followed by words."""
+    cands = []
+    for i, w in enumerate(words):
+        if w in LIST_DIGITS:
+            cands.append((i, LIST_DIGITS[w], False))
+        elif w in LIST_SOUNDALIKE:
+            cands.append((i, LIST_SOUNDALIKE[w], True))
+    best: list = []
+    for start in range(len(cands)):
+        i0, d0, soft0 = cands[start]
+        if soft0:
+            continue                       # a chain starts on a real number word
+        chain = [(i0, d0)]
+        for i, d, _soft in cands[start + 1:]:
+            pi, pd = chain[-1]
+            gap = i - pi - 1
+            if d == pd + 1 and 1 <= gap <= 10:
+                chain.append((i, d))
+            elif i - pi > 11:
+                break
+        if len(chain) > len(best):
+            best = chain
+    # a menu read in two breaths may give just "one … two …" in one phrase
+    if len(best) < 3 and not (len(best) == 2 and best[0][1] in (0, 1)):
+        return []
+    out = []
+    for n, (i, d) in enumerate(best):
+        end = best[n + 1][0] if n + 1 < len(best) else min(len(words), i + 9)
+        ws = words[i + 1:end]
+        while ws and ws[-1] in ("or", "and", "press", "say"):
+            ws = ws[:-1]
+        out.append((str(d), ws))
+    return out
+
+
 def parse_menu(text: str) -> list[MenuOption]:
     words = re.sub(r"[^\w\s']", " ", text.lower()).split()
     keys = _keys(words)
     if not keys:
-        return []
+        out: dict[str, MenuOption] = {}
+        for key, ws in _numbered_list(words):
+            label = _clean_label(ws)
+            if not label or _is_filler(label) or len(label.split()) > 12:
+                return []              # every item of a real list has a label
+            out[key] = MenuOption(key, label, person=bool(PERSON.search(label)),
+                                  repeat=bool(REPEAT.search(label)))
+        return list(out.values())
     # label-first: words between the previous key and this verb
     lf, prev = [], 0
     for vi, ki, key in keys:
@@ -164,7 +224,7 @@ def parse_menu(text: str) -> list[MenuOption]:
     for key, ws in pairs:
         label = _clean_label(ws)
         # key-first: drop the next option's "for X" lead-in bleeding in
-        if not label or len(label.split()) > 12:
+        if not label or _is_filler(label) or len(label.split()) > 12:
             continue
         out[key] = MenuOption(key, label, person=bool(PERSON.search(label)),
                               repeat=bool(REPEAT.search(label)))
