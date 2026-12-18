@@ -61,7 +61,8 @@ class ShellTray(TrayIcon):
         self._state = state
         state.changed.connect(lambda name: name in ("call", "connection", "missed_calls",
                                                     "device_name", "phone", "last_dialled",
-                                                    "devices", "muted")
+                                                    "devices", "muted", "calls", "call_ops",
+                                                    "pending_op")
                               and self._sync())
         self._sync()
 
@@ -102,6 +103,15 @@ class ShellTray(TrayIcon):
         self._act_decline = menu.addAction("Decline")
         self._act_open_call = menu.addAction("Show call")
         self._act_mute_mic = menu.addAction("Mute microphone")
+        # Multi-call (shown only when the phone reports the operation)
+        self._call_ops: dict = {}
+        for key, text in (("hold_answer", "Hold and answer"), ("end_answer", "End and answer"),
+                          ("decline_waiting", "Decline waiting call"), ("swap", "Swap calls"),
+                          ("merge", "Merge calls"), ("end_held", "End held call")):
+            a = menu.addAction(text)
+            a.setVisible(False)
+            a.triggered.connect(lambda _=False, k=key: self._run_call_op(k))
+            self._call_ops[key] = a
         self._act_hangup = menu.addAction("End call")
         self._act_hangup.triggered.connect(self.action_hangup)
         self._act_redial = menu.addAction("Redial")
@@ -159,6 +169,34 @@ class ShellTray(TrayIcon):
                                        and st.connection not in (Connection.CONNECTING, Connection.BT_OFF))
         self._act_disconnect.setEnabled(st.connected and not st.in_call)
         self._act_sync.setEnabled(st.connected and not st.sync.running)
+        ops = st.call_ops
+        waiting = next((c for c in st.calls if c.status.name == "WAITING"), None)
+        for key, act in self._call_ops.items():
+            op = ops.get(key)
+            act.setVisible(op is not None)
+            if op is None:
+                continue
+            act.setEnabled(op.enabled and not st.pending_op)
+            act.setToolTip(op.reason)
+            if waiting is not None and key in ("hold_answer", "end_answer", "decline_waiting"):
+                w = waiting.name or waiting.number or "caller"
+                act.setText({"hold_answer": f"Hold and answer {w}", "end_answer": f"End call and answer {w}",
+                             "decline_waiting": f"Decline {w}"}[key])
+            else:
+                act.setText(op.label if key != "merge" else "Merge calls")
+        if len(st.calls) > 1:
+            self._act_hangup.setText("End current call")
+
+    def _run_call_op(self, key: str):
+        st = self._state
+        op = st.call_ops.get(key) if st is not None else None
+        if op is None or self._win is None:
+            return
+        if op.confirm:
+            from ui.shell.components.multicall import run_op
+            run_op(self._win.ctx, op, None)
+        else:
+            self._win.command("call_op", key)
 
     def _refresh_icon(self):
         if not hasattr(self, "_tray"):

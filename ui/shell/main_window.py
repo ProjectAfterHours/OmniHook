@@ -70,6 +70,8 @@ class ShellWindow(QWidget):
     ui_option_changed = pyqtSignal(str, object)
     quit_requested = pyqtSignal()
     hold_requested = pyqtSignal()
+    call_op_requested = pyqtSignal(str)        # telephony operation key
+    add_call_requested = pyqtSignal(str)       # number
     send_extension_requested = pyqtSignal()
     reconnect_requested = pyqtSignal()
 
@@ -221,6 +223,10 @@ class ShellWindow(QWidget):
             self.navigate(args[0])
         elif name == "hold":
             self.hold_requested.emit()
+        elif name == "call_op":
+            self.call_op_requested.emit(args[0])
+        elif name == "add_call":
+            self.add_call_requested.emit(args[0])
         elif name == "send_extension":
             self.send_extension_requested.emit()
         elif name == "reconnect":

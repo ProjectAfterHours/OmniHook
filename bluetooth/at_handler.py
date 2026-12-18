@@ -160,6 +160,11 @@ def cmd_chld(mode: str) -> str:
     return f"AT+CHLD={mode}"
 
 
+def cmd_clcc() -> str:
+    """AT+CLCC: list current calls (index, direction, status, mode, multiparty, number)."""
+    return "AT+CLCC"
+
+
 def cmd_answer() -> str:
     return "ATA"
 

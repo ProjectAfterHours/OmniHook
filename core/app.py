@@ -53,6 +53,7 @@ class _Bridge(QObject):
     sig_dial_error = pyqtSignal()
     sig_bt_powered = pyqtSignal(bool)       # True = adapter on, False = off
     sig_indicator = pyqtSignal(str, str, int)  # device_path, name, value (battchg/signal/…)
+    sig_call_event = pyqtSignal(str, str, dict)  # device_path, kind, data (multi-call)
 
 
 class HandsFreeApp(QObject):
@@ -89,6 +90,9 @@ class HandsFreeApp(QObject):
         self._state = AppState()
         self._state.region = self._cfg.dial.region
         self._link_timer = None
+        from telephony.manager import CallManager
+        self._calls = CallManager(self._state, hfp=self._hfp_target, identify=self._identify,
+                                  dial=self._dial_additional)
 
         self._init_ui()
         self._connect_bridge_signals()
@@ -166,6 +170,8 @@ class HandsFreeApp(QObject):
             self._window.echo_cancel_changed.connect(self._on_echo_cancel_changed)
             self._window.ui_option_changed.connect(self._on_ui_option_changed)
             self._window.hold_requested.connect(self._on_hold_requested)
+            self._window.call_op_requested.connect(self._calls.execute)
+            self._window.add_call_requested.connect(self._calls.add_call)
             self._window.send_extension_requested.connect(self._send_extension)
             self._window.reconnect_requested.connect(self._on_reconnect_requested)
 
@@ -221,6 +227,7 @@ class HandsFreeApp(QObject):
         b.sig_devices_ready.connect(lambda devs: self._state.set("devices", list(devs)))
         b.sig_bt_powered.connect(self._on_bt_powered_state)
         b.sig_indicator.connect(self._on_indicator)
+        b.sig_call_event.connect(self._on_call_event)
         b.sig_disconnected.connect(self._on_disconnected)
         b.sig_ring.connect(self._on_ring)
         b.sig_call_active.connect(self._on_call_active)
@@ -262,6 +269,7 @@ class HandsFreeApp(QObject):
                 on_dial_error=self._cb_dial_error,
                 on_bt_powered=self._cb_bt_powered,
                 on_indicator=self._bridge.sig_indicator.emit,
+                on_call_event=self._bridge.sig_call_event.emit,
             )
             self._hfp.start()
             # Delay first refresh so the GLib/D-Bus thread has time to set up _bus
@@ -399,6 +407,7 @@ class HandsFreeApp(QObject):
         self._state.set("device_name", device_name)
         self._state.set("connection", Connection.CONNECTED)
         self._replay_indicators(device_path)
+        self._calls.on_connected()
         self._tray.set_connected(device_name)
         self._window.on_connected(device_name)
         self._tray.show_notification("HandsFree", f"Connected to {device_name}")
@@ -425,6 +434,7 @@ class HandsFreeApp(QObject):
             from core.state import PhoneFeatures
             self._state.set("features", PhoneFeatures())
             self._indicators.pop(device_path, None)
+            self._calls.on_disconnected()
             self._tray.set_disconnected()
             self._window.on_disconnected()
             if self._reconnect_once == device_path:
@@ -773,6 +783,49 @@ class HandsFreeApp(QObject):
             st.update("features", known=True, hd_voice=bool(value))
         elif name == "hold_supported":
             st.update("features", known=True, hold=bool(value))
+        if name in ("ag_features", "chld_modes"):
+            self._update_capabilities()
+
+    def _update_capabilities(self):
+        from telephony.capabilities import Capabilities, chld_modes
+        ind = self._indicators.get(self._current_device_path or "", {})
+        if "ag_features" in ind:
+            self._calls.set_capabilities(Capabilities.from_handshake(
+                ind["ag_features"], chld_modes(ind.get("chld_modes", 0))))
+
+    @pyqtSlot(str, str, dict)
+    def _on_call_event(self, device_path: str, kind: str, data: dict):
+        if device_path != self._current_device_path:
+            return
+        if kind in ("ccwa", "ring_waiting"):
+            if not any(c.status.ringing for c in self._state.calls):
+                self._tray.show_notification("Call waiting", self._waiting_caller(data.get("number", "")))
+        self._calls.on_event(kind, data)
+
+    def _waiting_caller(self, number: str) -> str:
+        if not number:
+            return "Unknown caller"
+        contact = self._store.lookup_by_number(number)
+        return contact.effective_name if contact else number
+
+    def _identify(self, number: str):
+        contact = self._store.lookup_by_number(number) if number else None
+        return (contact.effective_name, contact.id) if contact else ("", None)
+
+    def _dial_additional(self, number: str):
+        """Add caller: the phone holds the current call itself. Logged like any call;
+        the current call's session and screen are untouched."""
+        number = self._format_dial_number(number)
+        logger.info("Adding a call: %s", number)
+        self._hfp.dial(number, self._current_device_path)
+        contact = self._store.lookup_by_number(number)
+        self._store.log_call("outgoing", number,
+                             time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                             contact_id=contact.id if contact else None)
+        self._state.calls_changed.emit()
+
+    def _hfp_target(self):
+        return self._hfp, self._current_device_path
 
     def _replay_indicators(self, device_path: str):
         for name, value in self._indicators.get(device_path, {}).items():
@@ -783,6 +836,10 @@ class HandsFreeApp(QObject):
         """Hold the call, or resume it (AT+CHLD=2 toggles)."""
         if not (self._hfp and self._state.call.phase == __import__(
                 "core.state", fromlist=["CallPhase"]).CallPhase.ACTIVE):
+            return
+        ops = self._state.call_ops
+        if self._state.capabilities.known and ("hold" in ops or "resume" in ops):
+            self._calls.execute("hold" if "hold" in ops else "resume")
             return
         logger.info("%s call", "Resuming" if self._state.call.held else "Holding")
         self._hfp.hold(self._current_device_path)   # state follows the phone's callheld
@@ -917,6 +974,13 @@ class HandsFreeApp(QObject):
     def _on_hangup(self):
         if self._hfp:
             self._hfp.hangup(self._current_device_path)
+        if len(self._state.calls) > 1:
+            # Other calls go on (the phone ends only the current one): keep the
+            # session and its audio, and follow the phone's call list.
+            logger.info("Ending the current call; %d other call(s) continue",
+                        len(self._state.calls) - 1)
+            self._calls.refresh()
+            return
         # Reset UI immediately — don't wait for the SLC callback
         self._on_call_ended()
 

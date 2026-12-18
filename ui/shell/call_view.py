@@ -102,6 +102,11 @@ class CallView(QWidget):
         v.addSpacing(6)
         self._codec = label("", "chip")
         v.addWidget(self._codec, 0, Qt.AlignmentFlag.AlignHCenter)
+        from ui.shell.components.multicall import MultiCallPanel
+        self.calls_panel = MultiCallPanel(ctx)
+        self.calls_panel.setMaximumWidth(460)
+        v.addSpacing(10)
+        v.addWidget(self.calls_panel, 0, Qt.AlignmentFlag.AlignHCenter)
         v.addStretch(1)
 
         self._dtmf = label("", "heading")
@@ -142,6 +147,10 @@ class CallView(QWidget):
 
     def _on_state(self, name: str):
         st = self.ctx.state
+        if name == "calls":
+            self._layout_for_calls()
+            self._on_state("call")
+            return
         if name == "call":
             c = st.call
             contact = self.ctx.contacts.get(c.contact_id) if c.contact_id else None
@@ -156,6 +165,7 @@ class CallView(QWidget):
                 CallPhase.INCOMING: "Incoming call", CallPhase.DIALING: "Calling…",
                 CallPhase.ACTIVE: "On call"}.get(c.phase, "Call ended"))
             self._dtmf.setText(c.dtmf)
+            self._conference_title()
             if c.phase == CallPhase.IDLE:
                 self._tick.stop()
             else:
@@ -178,7 +188,22 @@ class CallView(QWidget):
 
     def _toggle_keypad(self, on: bool):
         self._keypad_box.setVisible(on)
-        self._avatar.setVisible(not on)
+        self._layout_for_calls()
+
+    def _conference_title(self):
+        conf = [c for c in self.ctx.state.calls if c.multiparty]
+        if len(conf) < 2:
+            return
+        names = [c.name or self.ctx.fmt(c.number) or "Unknown caller" for c in conf]
+        self._name.setText("Conference call")
+        self._number.setText(", ".join(names))
+        self._number.setVisible(True)
+
+    def _layout_for_calls(self):
+        """With several calls or the keypad open, drop the big avatar to make room."""
+        multi = len(self.ctx.state.calls) > 1
+        self._avatar.setVisible(not self._keypad_box.isVisibleTo(self) and not multi)
+        self.calls_panel.setVisible(multi and not self._keypad_box.isVisibleTo(self))
 
     def toggle_keypad(self):
         self.controls.toggle_keypad()

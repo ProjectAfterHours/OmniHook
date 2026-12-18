@@ -74,6 +74,7 @@ class SLCConnection:
         on_codec_negotiated: Optional[Callable] = None,
         on_dial_error: Optional[Callable] = None,
         on_indicator: Optional[Callable] = None,
+        on_call_event: Optional[Callable] = None,
     ):
         self._sock = sock
         self._sock.settimeout(self.READ_TIMEOUT)
@@ -96,6 +97,16 @@ class SLCConnection:
         # Phone status indicators (battchg, signal, service, roam): name, value
         self._on_indicator = on_indicator
         self._dialing = False   # True while waiting for ATD response
+        # Multi-call: call-related events (ccwa, clip, ring_waiting, ciev) → (kind, dict)
+        self._on_call_event = on_call_event
+        # Response tracking after the SLC is up. The phone answers commands in
+        # order, so the n-th OK/ERROR answers the n-th command we sent.
+        self._track_lock = threading.Lock()
+        self._sent = 0
+        self._done = 0
+        self._waiters: dict[int, Callable] = {}
+        self._clcc_buf: list[str] = []
+        self._clcc_seq: Optional[int] = None
 
         # Indicator mapping: index → name (populated from AT+CIND=? response)
         self._indicator_map: dict[int, str] = {}
@@ -156,9 +167,18 @@ class SLCConnection:
 
     # ── Internal ──────────────────────────────────────────────────────────────
 
-    def _send(self, cmd: str):
+    def _send(self, cmd: str, waiter: Optional[Callable] = None) -> int:
+        """Send a command. After the SLC is up, returns its sequence number;
+        `waiter(ok: bool, lines: list[str])` is called with its final response."""
         data = (cmd + "\r").encode("ascii")
+        seq = 0
         with self._send_lock:
+            if self._state == SLCState.ESTABLISHED:
+                with self._track_lock:
+                    self._sent += 1
+                    seq = self._sent
+                    if waiter is not None:
+                        self._waiters[seq] = waiter
             try:
                 self._sock.sendall(data)
                 logger.debug("→ %s", cmd)
@@ -167,6 +187,45 @@ class SLCConnection:
                 logger.error("Send error: %s", e)
                 self._state = SLCState.DISCONNECTED
                 self._stop.set()
+        return seq
+
+    def _complete(self, ok: bool):
+        """An OK/ERROR arrived: resolve the command it answers."""
+        with self._track_lock:
+            self._done += 1
+            seq = self._done
+            waiter = self._waiters.pop(seq, None)
+            lines = []
+            if seq == self._clcc_seq:
+                lines, self._clcc_buf, self._clcc_seq = self._clcc_buf, [], None
+        if waiter is not None:
+            try:
+                waiter(ok, lines)
+            except Exception:
+                logger.exception("Command callback failed")
+
+    def send_tracked(self, cmd: str, waiter: Callable) -> int:
+        return self._send(cmd, waiter)
+
+    def query_calls(self, waiter: Callable):
+        """AT+CLCC. waiter(ok, lines): lines are the +CLCC rows of this reply only."""
+        with self._track_lock:
+            self._clcc_buf = []
+        seq = self._send(AT.cmd_clcc(), waiter)
+        with self._track_lock:
+            self._clcc_seq = seq
+        return seq
+
+    def chld(self, mode: str, waiter: Optional[Callable] = None):
+        """AT+CHLD=<mode> (0, 1, 1x, 2, 2x, 3, 4)."""
+        return self._send(AT.cmd_chld(mode), waiter)
+
+    def _call_event(self, kind: str, **data):
+        if self._on_call_event:
+            try:
+                self._on_call_event(kind, data)
+            except Exception:
+                logger.exception("on_call_event callback failed")
 
     def _schedule_keepalive(self):
         self._cancel_keepalive()
@@ -287,6 +346,8 @@ class SLCConnection:
                 if event.kind == "chld":
                     modes = event.params.get("modes", [])
                     self._emit_indicator("hold_supported", int("2" in modes))
+                    from telephony.capabilities import chld_mask
+                    self._emit_indicator("chld_modes", chld_mask(modes))
                 if event.kind in ("ok", "error", "chld"):
                     # chld response arrives before OK — collect both then move on
                     if event.kind in ("ok", "error"):
@@ -298,6 +359,8 @@ class SLCConnection:
                     if event.kind == "error":
                         logger.debug("AT+CLIP=1 returned ERROR (normal on iPhone)")
                     self._send(AT.cmd_ccwa_enable())
+                    with self._track_lock:
+                        self._sent, self._done = 1, 0      # AT+CCWA=1's OK is still to come
                     self._state = SLCState.ESTABLISHED
                     logger.info("SLC established with %s", self._device_path)
                     if self._on_established:
@@ -316,12 +379,31 @@ class SLCConnection:
         """Handle events after SLC is established."""
         event = AT.parse_line(line)
 
+        if event.kind in ("ok", "error", "cme_error"):
+            self._complete(event.kind == "ok")
+
+        if event.kind == "clcc":
+            with self._track_lock:
+                if self._clcc_seq is not None:
+                    self._clcc_buf.append(event.raw)
+            return
+
+        if event.kind == "ring" and self._call_state == CallState.ACTIVE:
+            # A second call while one is in progress is a waiting call, not a
+            # new ringing session: never replace the active call's state.
+            logger.info("RING during an active call (call waiting)")
+            self._call_event("ring_waiting", number=self._caller_number)
+            return
+
         if event.kind == "ring":
             self._call_state = CallState.INCOMING
             self._call_log_start = time.monotonic()
             logger.info("RING from %s", self._caller_number or "unknown")
             if self._on_ring:
                 self._on_ring(self._caller_number)
+
+        elif event.kind == "clip" and self._call_state == CallState.ACTIVE:
+            self._call_event("clip", number=event.params.get("number", ""))
 
         elif event.kind == "clip":
             self._caller_number = event.params.get("number", "")
@@ -366,6 +448,7 @@ class SLCConnection:
 
         elif event.kind == "ccwa":
             logger.info("Call waiting: %s", event.params.get("number", ""))
+            self._call_event("ccwa", number=event.params.get("number", ""))
 
         elif event.kind == "unknown":
             logger.debug("Unhandled: %r", event.raw)
@@ -383,6 +466,8 @@ class SLCConnection:
         name = self._indicator_map.get(index, f"ind{index}")
         logger.debug("CIEV: %s=%d", name, value)
         self._emit_indicator(name, value)
+        if name in ("call", "callsetup", "callheld"):
+            self._call_event("ciev", name=name, value=value)
 
         if name == "call":
             if value == 1 and self._call_state != CallState.ACTIVE:
@@ -397,7 +482,11 @@ class SLCConnection:
                     self._on_call_ended()
 
         elif name == "callsetup":
-            if value in (2, 3):
+            if value in (1, 2, 3) and self._call_state == CallState.ACTIVE:
+                # Waiting call or an added outgoing call: the first call goes on;
+                # its end (or the new call's failure) must not end the session.
+                pass
+            elif value in (2, 3):
                 # outgoing-dial or outgoing-alerting (ringing on remote side)
                 self._call_state = CallState.OUTGOING
             elif value == 0 and self._call_state in (CallState.INCOMING, CallState.OUTGOING) and self._call_state != CallState.ACTIVE:
@@ -421,7 +510,7 @@ class SLCConnection:
     # Reported to on_indicator. Besides the phone's +CIND indicators, two
     # derived from the handshake: ag_features (+BRSF bitmap), hold_supported.
     STATUS_INDICATORS = ("battchg", "signal", "service", "roam", "callheld",
-                         "ag_features", "hd_capable", "hold_supported")
+                         "ag_features", "hd_capable", "hold_supported", "chld_modes")
 
     def _emit_indicator(self, name: str, value: int):
         if name in self.STATUS_INDICATORS and self._on_indicator:

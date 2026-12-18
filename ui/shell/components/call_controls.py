@@ -121,7 +121,10 @@ class CallControls(QWidget):
         self.audio = RoundAction("speaker", "Audio", size=size)
         self.audio.btn.setToolTip("Speaker, microphone and volume")
         self.audio.btn.clicked.connect(self._audio_menu)
-        for w in (self.mute, self.keys, self.hold, self.audio):
+        self.add = RoundAction("user-plus", "Add", size=size)
+        self.add.btn.setToolTip("Call someone else; this call goes on hold")
+        self.add.btn.clicked.connect(self._on_add)
+        for w in (self.mute, self.keys, self.hold, self.add, self.audio):
             ah.addWidget(w)
         ah.addStretch(1)
         v.addWidget(self.actions)
@@ -149,11 +152,11 @@ class CallControls(QWidget):
     def retheme(self, p):
         for b in (self.decline, self.answer, self.end):
             b.setIcon(icons.icon(b._icon_name, p.on_solid, b._isz))
-        for r in (self.mute, self.keys, self.hold, self.audio):
+        for r in (self.mute, self.keys, self.hold, self.add, self.audio):
             r.retheme(p)
 
     def _on_state(self, name):
-        if name in ("call", "muted", "features"):
+        if name in ("call", "muted", "features", "call_ops", "pending_op", "calls"):
             self.refresh()
 
     def refresh(self):
@@ -164,8 +167,23 @@ class CallControls(QWidget):
         self.decline_box.setVisible(incoming)
         self.end.setVisible(not incoming)
         self.actions.setVisible(not incoming)
-        self.hold.setVisible(st.features.hold)
-        self.hold.btn.setEnabled(c.phase == CallPhase.ACTIVE)
+        ops = st.call_ops
+        multi = len(st.calls) > 1
+        if st.capabilities.known:
+            # The phone's call list decides: Hold/Resume only with a single call
+            # (with two calls, Swap in the call panel does the same job).
+            hold_op = ops.get("hold") or ops.get("resume")
+            self.hold.setVisible(hold_op is not None or (st.features.hold and not multi))
+            self.hold.btn.setEnabled(hold_op is not None and hold_op.enabled and not st.pending_op)
+        else:
+            self.hold.setVisible(st.features.hold)
+            self.hold.btn.setEnabled(c.phase == CallPhase.ACTIVE)
+        add = ops.get("add_call")
+        # Shown with one call or a conference; with a call on hold, merge or end it first.
+        self.add.setVisible(add is not None and add.enabled)
+        self.add.btn.setEnabled(bool(add and add.enabled and not st.pending_op))
+        if add is not None:
+            self.add.btn.setToolTip(add.reason)
         self.hold.set_checked_quietly(c.held)
         self.hold.caption.setText("Resume" if c.held else "Hold")
         self.hold.btn.setToolTip("Resume the call (H)" if c.held else "Put the call on hold (H)")
@@ -186,6 +204,12 @@ class CallControls(QWidget):
         # The phone confirms the hold; until then keep showing the real state.
         self.hold.set_checked_quietly(self.ctx.state.call.held)
         self.ctx.command("hold")
+
+    def _on_add(self):
+        from ui.shell.components.multicall import AddCallDialog
+        dlg = AddCallDialog(self.ctx, self.window())
+        if dlg.exec() and dlg.number:
+            self.ctx.command("add_call", dlg.number)
 
     def toggle_keypad(self):
         self.keys.btn.toggle()

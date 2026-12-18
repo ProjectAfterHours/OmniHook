@@ -97,6 +97,12 @@ PATHS.update({
     "link-off": ('<path d="M9.5 14.5l5-5"/><path d="M11 6.5l1.6-1.6a4 4 0 0 1 5.7 5.7L16.7 12.2"/>'
                  '<path d="M13 17.5l-1.6 1.6a4 4 0 0 1-5.7-5.7l1.6-1.6"/><path d="M3.5 3.5l17 17"/>'),
     "redial": f'<path d="{_HANDSET}"/><path d="M14.5 3.5a6 6 0 0 1 6 6M14.5 7a2.5 2.5 0 0 1 2.5 2.5"/>',
+    "user-plus": ('<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0"/>'
+                  '<path d="M19 8v6M16 11h6"/>'),
+    "swap": '<path d="M4.5 8h14l-3.5-3.5M19.5 16h-14l3.5 3.5"/>',
+    "merge": ('<path d="M5 4.5v3a5 5 0 0 0 5 5h4a5 5 0 0 1 5 5v2M19 4.5v3a5 5 0 0 1-5 5"/>'
+              '<path d="M16 16.5l3 3 3-3" transform="translate(-3 0)"/>'),
+    "more": '<circle cx="5.5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="18.5" cy="12" r="1"/>',
 })
 
 

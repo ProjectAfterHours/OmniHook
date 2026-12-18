@@ -101,7 +101,9 @@ class AppState(QObject):
 
     FIELDS = ("connection", "device_name", "device_path", "devices", "phone",
               "call", "muted", "notifications_muted", "missed_calls", "sync",
-              "audio", "audio_link", "region", "codec", "features", "last_dialled")
+              "audio", "audio_link", "region", "codec", "features", "last_dialled",
+              # multi-call (telephony.manager.CallManager is their only writer)
+              "calls", "call_ops", "pending_op", "call_error", "capabilities")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -121,6 +123,12 @@ class AppState(QObject):
         self.codec: int = 1
         self.features: PhoneFeatures = PhoneFeatures()
         self.last_dialled: str = ""
+        self.calls: tuple = ()             # telephony.model.CallSession, by HFP index
+        self.call_ops: dict = {}           # key -> telephony.capabilities.Operation
+        self.pending_op: str = ""
+        self.call_error: str = ""
+        from telephony.capabilities import Capabilities
+        self.capabilities = Capabilities()
 
     def set(self, name: str, value) -> None:
         if name not in self.FIELDS:

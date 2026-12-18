@@ -107,6 +107,10 @@ class DiagnosticsPage(QWidget):
         grid.addWidget(self.phone, 0, 1)
         grid.addWidget(self.audio, 1, 0)
         grid.addWidget(self.system, 1, 1)
+        from telephony.capabilities import Capabilities
+        self.calls = KeyValueCard("Call features (from the phone)",
+                                  [k for k, _ in Capabilities().matrix()] + ["Current calls", "Pending"])
+        grid.addWidget(self.calls, 2, 0, 1, 2)
         grid.setColumnStretch(0, 1)
         grid.setColumnStretch(1, 1)
         col.addLayout(grid)
@@ -139,13 +143,22 @@ class DiagnosticsPage(QWidget):
 
         log_handler.bus.record.connect(self._append)
         ctx.state.changed.connect(self._on_state)
-        for f in ("connection", "codec", "phone", "audio_link"):
+        for f in ("connection", "codec", "phone", "audio_link", "capabilities", "calls"):
             self._on_state(f)
         self._reload_log()
 
     # ── state ──
     def _on_state(self, name: str):
         st = self.ctx.state
+        if name == "capabilities":
+            caps = st.capabilities
+            for k, ok in caps.matrix():
+                self.calls.set(k, ("Yes" if ok else "No") if caps.known else "Unknown")
+        if name in ("calls", "pending_op"):
+            self.calls.set("Current calls", "; ".join(
+                f"#{c.hfp_index} {c.direction} {c.status.label}{' (conference)' if c.multiparty else ''}"
+                for c in st.calls) or "None")
+            self.calls.set("Pending", st.pending_op or "None")
         if name in ("connection", "device_name", "device_path", "codec"):
             self.link.set("Phone", st.device_name)
             addr = st.device_path.rsplit("dev_", 1)[-1].replace("_", ":") if st.device_path else ""
@@ -214,7 +227,7 @@ class DiagnosticsPage(QWidget):
 
     def report(self) -> str:
         out = [f"HandsFree diagnostics — {time.strftime('%Y-%m-%d %H:%M:%S')}", ""]
-        for card in (self.link, self.audio, self.phone, self.system):
+        for card in (self.link, self.audio, self.phone, self.calls, self.system):
             out.append(f"[{card.title}]")
             out += [f"{k}: {v}" for k, v in card.items()]
             out.append("")

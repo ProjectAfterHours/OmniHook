@@ -663,3 +663,177 @@ def test_tray_actions_follow_state(shell, qapp, monkeypatch):
     t._act_compact.trigger()
     assert w.mode == "compact"
     t._tray.hide()
+
+
+# ── multi-call ────────────────────────────────────────────────────────────────
+
+def publish_calls(st, *rows, caps=None):
+    """What CallManager publishes after a CLCC reply (rows: '+CLCC: …')."""
+    from telephony.capabilities import Capabilities, available_operations
+    from telephony.model import parse_clcc_lines
+    from telephony.registry import CallRegistry
+    caps = caps or Capabilities.from_handshake(879, ["0", "1", "2", "3"])
+    reg = CallRegistry(lambda n: {"+13305550101": ("Alice Anders", 1)}.get(n, ("", None)))
+    reg.reconcile(parse_clcc_lines(list(rows)), 0.0)
+    st.set("capabilities", caps)
+    st.set("calls", reg.calls)
+    st.set("call_ops", available_operations(caps, reg.calls))
+    return reg
+
+
+def test_waiting_call_banner_and_ops(shell, qapp):
+    w, st, store, rec = shell
+    rec["op"] = []
+    w.call_op_requested.connect(lambda k: rec["op"].append(k))
+    active_call(st)
+    publish_calls(st, '+CLCC: 1,0,0,0,0,"+12165550123",145', '+CLCC: 2,1,5,0,0,"+13305550101",145')
+    panel = w.call_view.calls_panel
+    qapp.processEvents()
+    assert panel.isVisible() and panel.waiting.isVisible()
+    assert "Alice Anders" in panel.waiting.name.text()
+    labels = [panel.waiting.btns.itemAt(i).widget().text() for i in range(panel.waiting.btns.count())
+              if panel.waiting.btns.itemAt(i).widget()]
+    assert labels == ["Hold and answer", "End and answer", "Decline"]
+    panel.waiting.btns.itemAt(0).widget().click()
+    assert rec["op"] == ["hold_answer"]
+    # pending: everything disabled, nothing changed locally
+    st.set("pending_op", "hold_answer")
+    qapp.processEvents()
+    assert not panel.waiting.btns.itemAt(0).widget().isEnabled()
+    assert panel.status.text() == "Waiting for your phone…"
+    assert len(st.calls) == 2
+
+
+def test_active_and_held_panel_swap_merge(shell, qapp):
+    w, st, store, rec = shell
+    rec["op"] = []
+    w.call_op_requested.connect(lambda k: rec["op"].append(k))
+    active_call(st)
+    publish_calls(st, '+CLCC: 1,0,1,0,0,"+12165550123",145', '+CLCC: 2,0,0,0,0,"+13305550101",145')
+    panel = w.call_view.calls_panel
+    qapp.processEvents()
+    assert not panel.waiting.isVisible()
+    assert [r.name.text() for r in panel.rows if r.isVisible()] == ["(216) 555-0123", "Alice Anders"]
+    assert panel.rows[0].status.text().startswith("On hold")
+    assert set(panel.op_buttons) == {"swap", "merge", "end_active", "end_held"}
+    assert "transfer" not in panel.op_buttons                 # Pixel doesn't offer it
+    panel.op_buttons["swap"].click()
+    panel.op_buttons["merge"].click()
+    assert rec["op"] == ["swap", "merge"]
+    ctl = w.call_view.controls
+    assert ctl.hold.isHidden() and ctl.add.isHidden()         # Swap replaces Hold
+    assert not w.call_view._avatar.isVisible()
+
+
+def test_end_held_needs_confirmation(shell, qapp, monkeypatch):
+    from PyQt6.QtWidgets import QMessageBox
+    w, st, store, rec = shell
+    rec["op"] = []
+    w.call_op_requested.connect(lambda k: rec["op"].append(k))
+    active_call(st)
+    publish_calls(st, '+CLCC: 1,0,1,0,0,"+12165550123",145', '+CLCC: 2,0,0,0,0,"+13305550101",145')
+    answers = [QMessageBox.StandardButton.Cancel, QMessageBox.StandardButton.Yes]
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: answers.pop(0))
+    b = w.call_view.calls_panel.op_buttons["end_held"]
+    b.click()
+    assert rec["op"] == []
+    b.click()
+    assert rec["op"] == ["end_held"]
+
+
+def test_decline_waiting_disabled_with_held_call_explains(shell, qapp):
+    w, st, store, rec = shell
+    active_call(st)
+    publish_calls(st, '+CLCC: 1,0,0,0,0,"+12165550123",145', '+CLCC: 2,0,1,0,0,"+12165550999",145',
+                  '+CLCC: 3,1,5,0,0,"+13305550101",145')
+    panel = w.call_view.calls_panel
+    qapp.processEvents()
+    btns = {panel.waiting.btns.itemAt(i).widget().text(): panel.waiting.btns.itemAt(i).widget()
+            for i in range(panel.waiting.btns.count()) if panel.waiting.btns.itemAt(i).widget()}
+    assert not btns["Decline"].isEnabled()
+    assert "would also end the held call" in panel.waiting.note.text()
+
+
+def test_single_call_add_caller_and_hold_from_ops(shell, qapp, monkeypatch):
+    import ui.shell.components.multicall as mc
+    w, st, store, rec = shell
+    rec["add"] = []
+    w.add_call_requested.connect(lambda n: rec["add"].append(n))
+    active_call(st)
+    publish_calls(st, '+CLCC: 1,0,0,0,0,"+12165550123",145')
+    ctl = w.call_view.controls
+    assert not w.call_view.calls_panel.isVisible()
+    assert not ctl.add.isHidden() and ctl.add.btn.isEnabled()
+    assert not ctl.hold.isHidden() and ctl.hold.btn.isEnabled()
+
+    class FakeDialog:
+        def __init__(self, ctx, parent=None):
+            self.number = "+13305550101"
+        def exec(self):
+            return True
+    monkeypatch.setattr(mc, "AddCallDialog", FakeDialog)
+    ctl.add.btn.click()
+    assert rec["add"] == ["+13305550101"]
+
+
+def test_add_call_dialog_picks_contact(shell, qapp):
+    from ui.shell.components.multicall import AddCallDialog
+    w, st, store, rec = shell
+    st.set("connection", __import__("core.state", fromlist=["Connection"]).Connection.CONNECTED)
+    d = AddCallDialog(w.ctx, w)
+    d.entry.set_number("Ali", "typed")
+    qapp.processEvents()
+    assert d.suggestions.items and d.suggestions.items[0].name == "Alice Anders"
+    d._submit()
+    assert d.number == "+13305550101" and d.result() == 1
+    d.deleteLater()
+
+
+def test_compact_window_shows_calls_panel(shell, qapp):
+    w, st, store, rec = shell
+    active_call(st)
+    w.command("compact")
+    publish_calls(st, '+CLCC: 1,0,1,0,0,"+12165550123",145', '+CLCC: 2,0,0,0,0,"+13305550101",145')
+    qapp.processEvents()
+    assert w.compact.calls_panel.isVisible()
+    assert "swap" in w.compact.calls_panel.op_buttons
+
+
+
+def test_tray_multicall_actions(shell, qapp):
+    from ui.shell.tray import ShellTray
+    w, st, store, rec = shell
+    rec["op"] = []
+    w.call_op_requested.connect(lambda k: rec["op"].append(k))
+    t = ShellTray()
+    t.bind_state(st)
+    t.bind_shell(w)
+    connect(st)
+    active_call(st)
+    assert not any(a.isVisible() for a in t._call_ops.values())
+    publish_calls(st, '+CLCC: 1,0,0,0,0,"+12165550123",145', '+CLCC: 2,1,5,0,0,"+13305550101",145')
+    assert t._call_ops["hold_answer"].isVisible()
+    assert t._call_ops["hold_answer"].text() == "Hold and answer Alice Anders"
+    assert t._call_ops["decline_waiting"].text() == "Decline Alice Anders"
+    assert not t._call_ops["swap"].isVisible()
+    t._call_ops["hold_answer"].trigger()
+    assert rec["op"] == ["hold_answer"]
+    publish_calls(st, '+CLCC: 1,0,1,0,0,"+12165550123",145', '+CLCC: 2,1,0,0,0,"+13305550101",145')
+    assert t._call_ops["swap"].isVisible() and t._call_ops["merge"].isVisible()
+    assert t._act_hangup.text() == "End current call"
+    t._tray.hide()
+
+
+def test_conference_title(shell, qapp):
+    w, st, store, rec = shell
+    active_call(st)
+    publish_calls(st, '+CLCC: 1,0,0,0,1,"+12165550123",145', '+CLCC: 2,1,0,0,1,"+13305550101",145')
+    qapp.processEvents()
+    assert w.call_view._name.text() == "Conference call"
+    assert "Alice Anders" in w.call_view._number.text()
+    assert w.call_view.calls_panel.header.text() == "Conference · 2 people"
+    assert not w.call_view.controls.add.isHidden()        # add a third caller
+    w.command("compact")
+    assert w.compact.name.text() == "Conference call"
+    publish_calls(st, '+CLCC: 1,0,0,0,0,"+13305550101",145')
+    assert w.call_view._name.text() == "Alice Anders"

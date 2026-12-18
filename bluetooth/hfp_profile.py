@@ -43,6 +43,7 @@ class HfpProfileManager:
         on_dial_error: Optional[Callable] = None,
         on_bt_powered: Optional[Callable] = None,   # called with True/False
         on_indicator: Optional[Callable] = None,    # (device_path, name, value)
+        on_call_event: Optional[Callable] = None,   # (device_path, kind, data)
     ):
         self._adapter = adapter
         self._preferred_codec = preferred_codec
@@ -55,6 +56,7 @@ class HfpProfileManager:
         self._on_codec_negotiated = on_codec_negotiated
         self._on_dial_error = on_dial_error
         self._on_bt_powered = on_bt_powered
+        self._on_call_event = on_call_event
         self._on_indicator = on_indicator
 
         self._connections: dict[str, object] = {}   # device_path → SLCConnection
@@ -252,6 +254,8 @@ class HfpProfileManager:
             on_dial_error=self._on_dial_error,
             on_indicator=(lambda n, v, p=device_path: self._on_indicator(p, n, v))
                          if self._on_indicator else None,
+            on_call_event=(lambda k, d, p=device_path: self._on_call_event(p, k, d))
+                          if self._on_call_event else None,
         )
         self._connections[device_path] = slc
         slc.start()
@@ -296,6 +300,28 @@ class HfpProfileManager:
         slc = self.get_active_slc(device_path)
         if slc:
             slc.dtmf(digit)
+
+    def query_calls(self, waiter, device_path: Optional[str] = None) -> bool:
+        """AT+CLCC; waiter(ok, lines) runs on the SLC thread."""
+        slc = self.get_active_slc(device_path)
+        if not slc:
+            return False
+        slc.query_calls(waiter)
+        return True
+
+    def chld(self, mode: str, waiter=None, device_path: Optional[str] = None) -> bool:
+        slc = self.get_active_slc(device_path)
+        if not slc:
+            return False
+        slc.chld(mode, waiter)
+        return True
+
+    def send_tracked(self, cmd: str, waiter, device_path: Optional[str] = None) -> bool:
+        slc = self.get_active_slc(device_path)
+        if not slc:
+            return False
+        slc.send_tracked(cmd, waiter)
+        return True
 
     def hold(self, device_path: Optional[str] = None):
         """Hold the active call, or resume the held one (AT+CHLD=2)."""

@@ -92,6 +92,9 @@ def app(qapp, tmp_path, monkeypatch):
     a._link_timer = None
     a._indicators = {}
     a._reconnect_once = ""
+    from telephony.manager import CallManager
+    a._calls = CallManager(a._state, hfp=a._hfp_target, identify=a._identify,
+                           dial=a._dial_additional)
     yield a
     if a._reconnect_timer:
         a._reconnect_timer.cancel()
@@ -443,3 +446,82 @@ class TestRefinementController:
         app._on_ui_option_changed("compact_on_call", True)
         text = (tmp_path / "config.toml").read_text()
         assert 'start_page = "dialer"' in text and "compact_on_call = true" in text
+
+
+class TestMultiCallController:
+    """Controller ↔ CallManager wiring (Pixel 10 Pro handshake values)."""
+
+    def _pixel(self, app):
+        app._on_indicator(DEV, "ag_features", 879)
+        app._on_indicator(DEV, "chld_modes", 1 | 2 | 8 | 32)      # (0,1,2,3)
+
+    def _clcc(self, app, qapp, rows):
+        waiter = app._hfp.query_calls.call_args[0][0]
+        app._hfp.query_calls.reset_mock()
+        waiter(True, rows)
+        qapp.processEvents()
+
+    def test_capabilities_from_handshake(self, app):
+        self._pixel(app)
+        caps = app._state.capabilities
+        assert caps.known and caps.chld_mode("3") and not caps.chld_mode("4")
+
+    def test_call_event_queries_phone_and_publishes(self, app, qapp):
+        self._pixel(app)
+        app._on_dial_requested("2165550123")
+        app._on_call_active()
+        app._hfp.query_calls.return_value = True
+        app._on_call_event(DEV, "ccwa", {"number": "+13305550101"})
+        QTest.qWait(320)
+        assert app._hfp.query_calls.called
+        self._clcc(app, qapp, ['+CLCC: 1,0,0,0,0,"+12165550123",145',
+                               '+CLCC: 2,1,5,0,0,"+13305550101",145'])
+        assert len(app._state.calls) == 2
+        assert "hold_answer" in app._state.call_ops
+
+    def test_operation_sends_chld_without_changing_state(self, app, qapp):
+        self._pixel(app)
+        app._on_dial_requested("2165550123")
+        app._on_call_active()
+        app._calls._apply(__import__("telephony.model", fromlist=["x"]).parse_clcc_lines(
+            ['+CLCC: 1,0,0,0,0,"+12165550123",145', '+CLCC: 2,1,5,0,0,"+13305550101",145']), True)
+        calls = app._state.calls
+        app._hfp.chld.return_value = True
+        assert app._calls.execute("hold_answer")
+        assert app._hfp.chld.call_args[0][0] == "2"
+        assert app._state.calls == calls and app._state.pending_op == "hold_answer"
+
+    def test_hangup_with_other_calls_keeps_session(self, app, qapp):
+        self._pixel(app)
+        app._on_dial_requested("2165550123")
+        app._on_call_active()
+        app._calls._apply(__import__("telephony.model", fromlist=["x"]).parse_clcc_lines(
+            ['+CLCC: 1,0,1,0,0,"+12165550123",145', '+CLCC: 2,1,0,0,0,"+13305550101",145']), True)
+        app._on_hangup()
+        app._hfp.hangup.assert_called_once()
+        assert app._state.in_call                   # the held call goes on
+
+    def test_hangup_single_call_ends(self, app):
+        app._on_dial_requested("2165550123")
+        app._on_call_active()
+        app._on_hangup()
+        assert not app._state.in_call
+
+    def test_disconnect_clears_calls(self, app):
+        self._pixel(app)
+        app._calls._apply(__import__("telephony.model", fromlist=["x"]).parse_clcc_lines(
+            ['+CLCC: 1,0,0,0,0,"+12165550123",145']), True)
+        app._on_disconnected(DEV)
+        assert app._state.calls == () and not app._state.capabilities.known
+
+    def test_add_call_dials_without_resetting_current_call(self, app):
+        self._pixel(app)
+        app._on_dial_requested("2165550123")
+        app._on_call_active()
+        app._calls._apply(__import__("telephony.model", fromlist=["x"]).parse_clcc_lines(
+            ['+CLCC: 1,0,0,0,0,"+12165550123",145']), True)
+        before = app._state.call
+        app._hfp.dial.reset_mock()
+        assert app._calls.add_call("3305550101")
+        assert app._hfp.dial.call_args[0][0] == "+13305550101"
+        assert app._state.call == before

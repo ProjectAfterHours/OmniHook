@@ -238,6 +238,20 @@ QFrame#DeviceCard[clickable="true"]:hover {{ border-color: {p.accent}; }}
 QFrame#DeviceCard:focus {{ border: 1px solid {p.accent}; }}
 QFrame#Suggestions {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: {r['lg']}px; }}
 QFrame#IntelPanel {{ background: {p.surface}; border-left: 1px solid {p.outline}; }}
+#MultiCall {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: 14px; }}
+#WaitingCall {{ background: {p.accent_soft}; border: 1px solid {p.accent}; border-radius: 14px; }}
+#CallRow {{ background: transparent; border-radius: 10px; }}
+#CallRow[current="true"] {{ background: {p.surface_alt}; }}
+QLabel[role="status-active"] {{ color: {p.success}; font-weight: 600; }}
+QLabel[role="status-held"] {{ color: {p.warning}; font-weight: 600; }}
+QLabel[role="error"] {{ color: {p.danger}; }}
+QPushButton[kind="op"] {{ background: {p.surface_alt}; border: 1px solid {p.outline}; border-radius: 16px;
+    min-height: 32px; padding: 0 14px; font-weight: 600; }}
+QPushButton[kind="op"]:hover {{ background: {p.hover}; }}
+QPushButton[kind="op"]:focus {{ border: 1px solid {p.accent}; }}
+QPushButton[kind="op"][tone="primary"] {{ background: {p.success}; color: {p.on_solid}; border: none; }}
+QPushButton[kind="op"][tone="danger"] {{ color: {p.danger}; }}
+QPushButton[kind="op"]:disabled {{ background: transparent; color: {p.text_muted}; border: 1px dashed {p.outline}; }}
 QPushButton[kind="voice"] {{ background: transparent; border: none; min-width: 32px; max-width: 32px;
     min-height: 32px; border-radius: 16px; padding: 0; }}
 QPushButton[kind="voice"]:hover {{ background: {p.hover}; }}

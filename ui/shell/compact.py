@@ -101,6 +101,9 @@ class CompactWindow(QWidget):
         self.dtmf = label("", "heading")
         self.dtmf.setAlignment(Qt.AlignmentFlag.AlignCenter)
         c.addWidget(self.dtmf)
+        from ui.shell.components.multicall import MultiCallPanel
+        self.calls_panel = MultiCallPanel(ctx, compact=True)
+        c.addWidget(self.calls_panel)
         c.addStretch(1)
         self.call_keypad = Keypad(50, allow_plus=False)
         self.call_keypad.digit.connect(self.send_digit)
@@ -177,6 +180,8 @@ class CompactWindow(QWidget):
         self.keypad.setVisible(not (has and self.entry.is_name_query()))
 
     def _on_state(self, name):
+        if name == "calls":
+            name = "call"                      # conference title may change
         if name != "call":
             return
         c = self.ctx.state.call
@@ -189,7 +194,8 @@ class CompactWindow(QWidget):
             shown = c.name or self.ctx.fmt(c.number) or "Unknown caller"
             self.avatar.set(c.name, people.photo_for(contact),
                             (contact.phone_uid if contact else "") or shown)
-            self.name.setText(shown)
+            conf = sum(1 for x in self.ctx.state.calls if x.multiparty) > 1
+            self.name.setText("Conference call" if conf else shown)
             self.dtmf.setText(c.dtmf)
             self._tick.start()
         else:
@@ -205,10 +211,13 @@ class CompactWindow(QWidget):
         else:
             text = {CallPhase.INCOMING: "Incoming call", CallPhase.DIALING: "Calling…"}.get(c.phase, "")
         number = self.ctx.fmt(c.number) if c.name else ""
+        if sum(1 for x in self.ctx.state.calls if x.multiparty) > 1:
+            number = ""
         self.sub.setText(" · ".join(x for x in (text, number) if x))
 
     def _toggle_keypad(self, on: bool):
         self.call_keypad.setVisible(on)
+        self.calls_panel.setVisible(not on and len(self.ctx.state.calls) > 1)
 
     def send_digit(self, d: str):
         if self.ctx.state.call.phase in (CallPhase.ACTIVE, CallPhase.DIALING):
