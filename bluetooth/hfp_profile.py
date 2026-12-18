@@ -297,6 +297,12 @@ class HfpProfileManager:
         if slc:
             slc.dtmf(digit)
 
+    def hold(self, device_path: Optional[str] = None):
+        """Hold the active call, or resume the held one (AT+CHLD=2)."""
+        slc = self.get_active_slc(device_path)
+        if slc:
+            slc.hold()
+
     def dial(self, number: str, device_path: Optional[str] = None):
         slc = self.get_active_slc(device_path)
         if slc:

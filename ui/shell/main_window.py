@@ -17,15 +17,19 @@ from PyQt6.QtWidgets import (
     QApplication, QHBoxLayout, QLineEdit, QStackedWidget, QSystemTrayIcon, QWidget,
 )
 
+from core.services import audio_devices as ad
 from core.services import desktop
 from core.services.contacts import ContactService
+from core.services.suggest import SuggestionIndex
 from core.state import AppState, CallPhase, Connection
 from ui.design.theme import ThemeManager, normalise_mode
 from ui.shell import incoming
 from ui.shell.call_view import CallView
 from ui.shell.context import ShellContext
 from ui.shell.notify import DesktopNotifier
+from ui.shell.compact import CompactWindow
 from ui.shell.pages.contacts import ContactsPage
+from ui.shell.pages.device import DevicePage
 from ui.shell.pages.diagnostics import DiagnosticsPage, QtLogHandler
 from ui.shell.pages.dialer import DialerPage
 from ui.shell.pages.favorites import FavoritesPage
@@ -65,6 +69,12 @@ class ShellWindow(QWidget):
     echo_cancel_changed = pyqtSignal(bool)
     ui_option_changed = pyqtSignal(str, object)
     quit_requested = pyqtSignal()
+    hold_requested = pyqtSignal()
+    send_extension_requested = pyqtSignal()
+    reconnect_requested = pyqtSignal()
+
+    WATCH_AUDIO = True              # tests turn the pactl watcher off
+    START_PAGES = ("recents", "contacts", "favorites", "dialer", "last")
 
     def __init__(self, store, state: AppState, cfg, parent=None):
         super().__init__(parent)
@@ -92,8 +102,15 @@ class ShellWindow(QWidget):
         self._missed_nid = 0
         self._missed_number = ""
 
-        self.ctx = ShellContext(state=state, contacts=ContactService(store, state), cfg=cfg,
-                                dial=self._dial, command=self.command)
+        contacts = ContactService(store, state)
+        self.suggestions = SuggestionIndex(contacts.all, lambda: contacts.recent_calls(500),
+                                           state.region)
+        state.contacts_changed.connect(self.suggestions.invalidate)
+        state.calls_changed.connect(self.suggestions.invalidate)
+        self.audio_devices = ad.DeviceWatcher(self, start=self.WATCH_AUDIO)
+        self.ctx = ShellContext(state=state, contacts=contacts, cfg=cfg,
+                                dial=self._dial, command=self.command,
+                                suggestions=self.suggestions, audio_devices=self.audio_devices)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -101,6 +118,7 @@ class ShellWindow(QWidget):
         self.sidebar = Sidebar(state)
         self.sidebar.navigate.connect(self.navigate)
         self.sidebar.connect_clicked.connect(self._connect_preferred)
+        self.sidebar.details_clicked.connect(lambda: self.navigate("device"))
         self.sidebar.return_to_call.connect(lambda: self._show_call(True))
         root.addWidget(self.sidebar)
 
@@ -114,13 +132,19 @@ class ShellWindow(QWidget):
             "dialer": DialerPage(self.ctx),
             "settings": SettingsPage(self.ctx),
             "diagnostics": DiagnosticsPage(self.ctx, self.log_handler),
+            "device": DevicePage(self.ctx),
         }
         for p in self.pages.values():
             self.stack.addWidget(p)
         self.call_view = CallView(self.ctx)
         self.stack.addWidget(self.call_view)
-        self._page = "contacts"
+        self._page = "recents"
         self._opened_for_call = False
+        self.compact = CompactWindow(self.ctx)
+        self.compact.expand_requested.connect(self.show_full)
+        self.compact.closed.connect(self._on_compact_closed)
+        self.mode = "full"                 # full | compact (which window is in use)
+        self._mode_before_call = None
         self._end_timer = QTimer(self, singleShot=True, interval=1500)
         self._end_timer.timeout.connect(self._after_call)
 
@@ -134,7 +158,10 @@ class ShellWindow(QWidget):
             self.restoreGeometry(geo)
         else:
             self.resize(1000, 680)
-        self.navigate(settings.value("shell/page", "contacts") or "contacts")
+        start = cfg.ui.start_page if cfg.ui.start_page in self.START_PAGES else "recents"
+        if start == "last":
+            start = settings.value("shell/page", "recents") or "recents"
+        self.navigate(start)
         self.theme.apply()
 
     # ── Commands from pages ──────────────────────────────────────────────────
@@ -189,7 +216,29 @@ class ShellWindow(QWidget):
         elif name == "start_minimised":
             self.ui_option_changed.emit("start_minimised", bool(args[0]))
         elif name == "navigate":
+            if self.mode == "compact" and self.compact.isVisible():
+                self.show_full()
             self.navigate(args[0])
+        elif name == "hold":
+            self.hold_requested.emit()
+        elif name == "send_extension":
+            self.send_extension_requested.emit()
+        elif name == "reconnect":
+            self.reconnect_requested.emit()
+        elif name == "redial":
+            number = self.redial_number()
+            if number:
+                self.dial_requested.emit(number)
+        elif name == "compact":
+            self.show_compact()
+        elif name == "full":
+            self.show_full()
+        elif name in ("start_page", "start_mode", "close_to_tray", "compact_on_call",
+                      "compact_on_top"):
+            setattr(self.cfg.ui, name, args[0])
+            if name == "compact_on_top":
+                self.compact.set_keep_above(bool(args[0]))
+            self.ui_option_changed.emit(name, args[0])
         elif name == "open_contact":
             self.navigate("contacts")
             page = self.pages["contacts"]
@@ -202,6 +251,63 @@ class ShellWindow(QWidget):
             logger.debug("Unknown UI command %s", name)
         return None
 
+    def redial_number(self) -> str:
+        if self.state.last_dialled:
+            return self.state.last_dialled
+        for log in self.ctx.contacts.recent_calls(50):
+            if log.direction == "outgoing" and log.number:
+                return log.number
+        return ""
+
+    # ── Presentation modes ───────────────────────────────────────────────────
+    def start_presentation(self, mode: str | None = None):
+        """Show HandsFree as configured: full window, compact window, or tray only."""
+        mode = mode or self.cfg.ui.start_mode
+        if mode == "compact":
+            self.show_compact()
+        elif mode == "tray" and QSystemTrayIcon.isSystemTrayAvailable():
+            pass
+        else:
+            self.show_full()
+
+    def toggle_presentation(self):
+        """Tray click: hide whichever window is showing, or bring the current one back."""
+        win = self.compact if self.mode == "compact" else self
+        if win.isVisible() and win.isActiveWindow():
+            win.hide()
+        else:
+            self.restore_presentation()
+
+    def restore_presentation(self):
+        if self.mode == "compact":
+            self.show_compact()
+        else:
+            self.show_full()
+
+    def show_compact(self):
+        """Switch to the compact window. Only windows change: the phone and call are untouched."""
+        self.mode = "compact"
+        if self.isVisible():
+            self._save_geometry()
+            self.hide()
+        self.compact.show()
+        self.compact.raise_()
+        self.compact.activateWindow()
+
+    def show_full(self):
+        self.mode = "full"
+        if self.compact.isVisible():
+            self.compact.hide()
+        if self.state.in_call:
+            self._end_timer.stop()
+            self._show_call()
+        self.show_and_raise()
+
+    def _on_compact_closed(self):
+        # Closing the compact window: keep running in the tray, or come back to the full window.
+        if not (self.cfg.ui.close_to_tray and QSystemTrayIcon.isSystemTrayAvailable()):
+            self.show_full()
+
     def _connect_preferred(self):
         devs = self.state.devices
         if not devs:
@@ -213,7 +319,7 @@ class ShellWindow(QWidget):
     # ── Navigation ───────────────────────────────────────────────────────────
     def navigate(self, key: str):
         if key not in self.pages:
-            key = "contacts"
+            key = "recents"
         self._page = key
         if self.stack.currentWidget() is self.call_view and self.state.in_call:
             self.sidebar.callbar.show()
@@ -235,6 +341,14 @@ class ShellWindow(QWidget):
     def present_call(self, force: bool = False):
         """Bring the call screen up (window shown if it was hidden)."""
         self._end_timer.stop()
+        if self.mode == "compact":
+            if not self.compact.isVisible():
+                self.compact.show()
+            if force:
+                self.compact.raise_()
+                self.compact.activateWindow()
+            self._show_call()
+            return
         self._show_call()
         if not self.isVisible():
             self._opened_for_call = True
@@ -262,6 +376,18 @@ class ShellWindow(QWidget):
                 self.notifier.close(self._call_nid)
                 self._call_nid = 0
                 self._end_timer.start()
+                if self._mode_before_call == "full" and self.mode == "compact":
+                    QTimer.singleShot(1500, lambda: not self.state.in_call and self.show_full())
+                self._mode_before_call = None
+            elif self.cfg.ui.compact_on_call and self._mode_before_call is None:
+                self._mode_before_call = self.mode
+                if self.mode == "full" and self.isVisible():
+                    self.show_compact()
+            if phase == CallPhase.IDLE:
+                pass
+            elif self.mode == "compact" and self.compact.isVisible():
+                if phase == CallPhase.ACTIVE:
+                    self._update_call_notification()
             else:
                 if self.stack.currentWidget() is not self.call_view and phase != CallPhase.INCOMING:
                     self.present_call()
@@ -277,7 +403,7 @@ class ShellWindow(QWidget):
         return c.name or self.ctx.fmt(c.number) or "Unknown caller"
 
     def _update_call_notification(self):
-        if not self.notifier.available or self.isActiveWindow():
+        if not self.notifier.available or self.isActiveWindow() or self.compact.isActiveWindow():
             return
         mute = ("unmute", "Unmute") if self.state.muted else ("mute", "Mute")
         self._call_nid = self.notifier.notify(
@@ -354,9 +480,12 @@ class ShellWindow(QWidget):
         sc("Ctrl+F", self._focus_search)
         sc("Ctrl+L", lambda: (self.navigate("dialer"), self.pages["dialer"].focus_field()))
         sc("Ctrl+E", lambda: self.state.in_call and self.hangup_requested.emit())
+        sc("Ctrl+Shift+M", self.show_compact)
+        sc("Ctrl+Return", lambda: self.state.call.extension and self.send_extension_requested.emit())
         sc("Ctrl+Q", self.quit_requested.emit)
         self._call_keys = []
-        for seq, fn in (("M", self.call_view.toggle_mute), ("K", self.call_view.toggle_keypad)):
+        for seq, fn in (("M", self.call_view.toggle_mute), ("K", self.call_view.toggle_keypad),
+                        ("H", self.hold_requested.emit)):
             self._call_keys.append(sc(seq, fn))
         for d in "0123456789*#":
             self._call_keys.append(sc(d, lambda d=d: self.call_view.send_digit(d)))
@@ -379,11 +508,14 @@ class ShellWindow(QWidget):
         page.search.setFocus()
         page.search.selectAll()
 
-    def closeEvent(self, e):
+    def _save_geometry(self):
         s = QSettings("HandsFree", "HandsFree")
         s.setValue("shell/geometry", self.saveGeometry())
         s.setValue("shell/page", self._page)
-        if QSystemTrayIcon.isSystemTrayAvailable():
+
+    def closeEvent(self, e):
+        self._save_geometry()
+        if self.cfg.ui.close_to_tray and QSystemTrayIcon.isSystemTrayAvailable():
             e.ignore()
             self.hide()
         else:

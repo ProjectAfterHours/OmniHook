@@ -48,6 +48,9 @@ class DialPlan:
     number: str          # string for ATD<number>;
     kind: str            # e164 | international | emergency | short | service | raw
     display: str         # human-friendly rendering for the UI
+    extension: str = ""        # digits to send as keypad tones once connected
+    extension_mode: str = ""   # "pause": send automatically; "wait": user sends it
+    pause_seconds: int = 0     # for "pause": 2 s per comma, like a phone
 
 
 _LETTER = re.compile(r"[A-Za-z]")
@@ -89,8 +92,45 @@ def is_valid_region(region: Optional[str]) -> bool:
     return bool(region) and region.upper() in _pn.SUPPORTED_REGIONS
 
 
+_EXTENSION = re.compile(
+    r"(?:(?P<commas>,+)|(?P<wait>;)|(?:(?<=[\d\s.)\-])|^)\s*(?:ext(?:ension)?\.?|x|#)\s*)"
+    r"\s*(?P<ext>[0-9*#]+)\s*$", re.IGNORECASE)
+
+
+def split_extension(raw: str) -> tuple[str, str, str, int]:
+    """Split a trailing extension off the number.
+
+    "800-555-0100, 123"      → pause 2 s, then send 123 automatically
+    "800-555-0100,,,123"     → pause 6 s, then send
+    "800-555-0100;123"       → wait for the user to press Send
+    "800-555-0100 ext 123", "x123", "#123" → wait for the user
+    Returns (base, extension, mode, pause_seconds).
+    """
+    raw = raw or ""
+    m = _EXTENSION.search(raw)
+    if not m:
+        return raw, "", "", 0
+    base = raw[:m.start()]
+    if len(re.sub(r"\D", "", letters_to_digits(base))) < 7:
+        return raw, "", "", 0           # too short to be a number with an extension
+    if m.group("commas"):
+        return base, m.group("ext"), "pause", 2 * len(m.group("commas"))
+    return base, m.group("ext"), "wait", 0
+
+
 def prepare_dial(raw: str, region: Optional[str]) -> DialPlan:
     """Turn user input into the string to dial. See module docstring."""
+    base, ext, mode, pause = split_extension(raw)
+    plan = _prepare(base, region)
+    if ext and plan.number and plan.kind != "service":
+        display = f"{plan.display} ext. {ext}"
+        return DialPlan(plan.number, plan.kind, display, ext, mode, pause)
+    if ext:                       # not a number an extension can follow
+        return _prepare(raw, region)
+    return plan
+
+
+def _prepare(raw: str, region: Optional[str]) -> DialPlan:
     cleaned = clean(raw)
     region = region.upper() if is_valid_region(region) else None
     if has_letters(raw):

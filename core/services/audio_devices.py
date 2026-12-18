@@ -2,11 +2,14 @@
 from __future__ import annotations
 
 import json
+import re
 import logging
 import math
 import struct
 import subprocess
 from dataclasses import dataclass
+
+from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtSignal
 
 logger = logging.getLogger(__name__)
 
@@ -87,3 +90,88 @@ def rms_level(pcm: bytes) -> float:
         return 0.0
     samples = struct.unpack(f"<{n}h", pcm[: n * 2])
     return min(1.0, math.sqrt(sum(s * s for s in samples) / n) / 32768 * 3)
+
+
+class DeviceWatcher(QObject):
+    """Keeps the speaker/microphone lists current.
+
+    Runs `pactl subscribe` and refreshes when a sink or source appears or goes
+    away (headset unplugged, display asleep, …). Lists are cached, so menus
+    open instantly.
+    """
+    changed = pyqtSignal()
+
+    def __init__(self, parent=None, start: bool = True):
+        super().__init__(parent)
+        self._outputs: list[AudioDevice] = []
+        self._inputs: list[AudioDevice] = []
+        self._debounce = QTimer(self, singleShot=True, interval=400)
+        self._debounce.timeout.connect(self.refresh)
+        self._proc = None
+        if start:
+            self._proc = QProcess(self)
+            self._proc.readyReadStandardOutput.connect(self._on_output)
+            self._proc.start("pactl", ["subscribe"])
+        self.refresh()
+
+    def _on_output(self):
+        data = bytes(self._proc.readAllStandardOutput()).decode(errors="replace")
+        if ("on sink #" in data or "on source #" in data) and \
+                ("'new'" in data or "'remove'" in data):
+            self._debounce.start()
+
+    def refresh(self):
+        outs, ins = list_outputs(), list_inputs()
+        if (outs, ins) != (self._outputs, self._inputs):
+            self._outputs, self._inputs = outs, ins
+            self.changed.emit()
+
+    def outputs(self) -> list[AudioDevice]:
+        return self._outputs
+
+    def inputs(self) -> list[AudioDevice]:
+        return self._inputs
+
+    def stop(self):
+        if self._proc is not None:
+            self._proc.kill()
+            self._proc.waitForFinished(500)
+            self._proc = None
+
+
+def selection_label(selected: str, devices: list[AudioDevice]) -> tuple[str, bool]:
+    """(text to show, available) for the chosen device.
+
+    A chosen device that is not present right now is shown as unavailable;
+    PipeWire then plays through the system default.
+    """
+    if not selected:
+        default = "System default"
+        return default, True
+    for d in devices:
+        if d.name == selected:
+            return d.description, True
+    return f"System default ({selected.rsplit('.', 1)[-1]} unavailable)", False
+
+
+_SUFFIXES = (" Analog Stereo", " Digital Stereo (HDMI)", " Digital Stereo", " Analog Mono",
+             " Stereo", " Mono", " Output", " Input")
+_CONTROLLER = re.compile(r"^.*?(?:High Definition Audio Controller|HD Audio Controller|"
+                         r"Audio Controller|Audio)\s+", re.IGNORECASE)
+
+
+def friendly_name(description: str) -> str:
+    """Short label for a device: 'Studio Display Analog Stereo' → 'Studio Display',
+    'Alder Lake PCH-P High Definition Audio Controller Headphones' → 'Built-in Headphones'."""
+    d = (description or "").strip()
+    if not d:
+        return "System default"
+    m = _CONTROLLER.match(d)
+    if m and m.end() < len(d) and "Controller" in m.group(0):
+        rest = d[m.end():]
+        d = rest if rest.upper().startswith(("HDMI", "DISPLAYPORT", "S/PDIF")) else "Built-in " + rest
+    for suf in _SUFFIXES:
+        if d.endswith(suf) and len(d) > len(suf) + 2:
+            d = d[: -len(suf)]
+            break
+    return d.replace("Built-in Stereo Microphone", "Built-in Microphone")

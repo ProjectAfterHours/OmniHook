@@ -43,6 +43,7 @@ def shell(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setattr(mw, "DesktopNotifier", FakeNotifier)
+    monkeypatch.setattr(mw.ShellWindow, "WATCH_AUDIO", False)
     monkeypatch.setattr(th, "_gnome_accent", lambda: "#3584e4")
     monkeypatch.setattr(ad, "list_outputs", lambda *a, **k: [ad.AudioDevice("", "System default"),
                                                              ad.AudioDevice("spk", "Studio Display Speakers")])
@@ -155,6 +156,7 @@ def test_call_button_on_row_dials(shell):
 
 def test_selecting_contact_opens_detail_and_favorite_persists(shell, qapp):
     w, st, store, rec = shell
+    w.navigate("contacts")
     page = w.pages["contacts"]
     page.list.setCurrentIndex(page.list.model_.index(1))
     qapp.processEvents()
@@ -189,9 +191,10 @@ def test_dialer_formats_and_calls(shell, qapp):
     for ch in "13305550101":
         d.keypad.digit.emit(ch)
     assert d.field.text() == "1 (330) 555-0101"
-    assert "Will dial +1 330-555-0101" in d._hint.text()
-    assert d._match_name.text() == "Alice Anders"
-    d._call.click()
+    assert "Will dial +1 330-555-0101" in d.entry.preview.text()
+    assert d.suggestions.items[0].name == "Alice Anders"
+    assert d.call_btn.isEnabled()
+    d.call_btn.click()
     assert rec["dial_requested"] == [("13305550101",)]
     assert d.field.text() == ""
 
@@ -200,9 +203,10 @@ def test_dialer_emergency_hint_and_disabled_when_disconnected(shell):
     w, st, *_ = shell
     d = w.pages["dialer"]
     d.set_number("911")
-    assert "Emergency" in d._hint.text()
-    assert not d._call.isEnabled()
-    assert "Connect your phone" in d._status.text()
+    assert "Emergency" in d.entry.preview.text()
+    assert not d.call_btn.isEnabled()
+    assert "Connect your phone" in d.call_btn.toolTip()
+    assert "Connect your phone" in d.status.text()
 
 
 # ── Calls ────────────────────────────────────────────────────────────────────
@@ -306,7 +310,11 @@ def test_device_card_shows_status_battery_signal(shell):
     connect(st)
     st.set("codec", 2)
     st.set("phone", PhoneStatus(battery=4, signal=2))
-    assert card.status.text() == "Connected · HD voice"
+    assert card.status.text() == "Connected"          # capability not reported yet
+    from core.state import PhoneFeatures
+    st.set("features", PhoneFeatures(known=True, hd_voice=True))
+    assert card.status.text() == "Connected · HD capable"
+    assert "HD" in card.status.text() and card.status.sizeHint().width() <= card.status.width() + 1
     assert card.battery._level == 4 and card.signal._level == 2
     st.set("connection", Connection.BT_OFF)
     assert card.status.text() == "Bluetooth is off"
@@ -379,8 +387,8 @@ def test_dialer_accepts_vanity_number(shell, qapp):
     d.field.setText("1-800-go-cisco")
     d.field.textEdited.emit("1-800-go-cisco")
     assert d.field.text() == "1-800-GO-CISCO"
-    assert d._hint.text() == "Will dial +1 800-462-4726"
-    d._call.click()
+    assert d.entry.preview.text() == "Will dial +1 800-462-4726"
+    d.call_btn.click()
     assert rec["dial_requested"] == [("1-800-GO-CISCO",)]
 
 
@@ -392,7 +400,266 @@ def test_dialer_typed_letters_from_keyboard(shell, qapp):
     d.setFocus()
     d.field.clearFocus()
     QTest.keyClicks(d, "g")              # page has focus: key goes to the number
-    assert d._raw == "1800G"
+    assert d.entry.raw() == "1800G"
     d.field.setText(d.field.text() + "o")  # field now has focus: typing edits it
     d.field.textEdited.emit(d.field.text())
-    assert d._raw == "1800GO" and d.field.text() == "1800GO"
+    assert d.entry.raw() == "1800GO" and d.field.text() == "1800GO"
+
+
+# ── Refinement: number entry, call button, suggestions ───────────────────────
+
+def test_number_entry_paste_extension_and_region_detection(shell, qapp):
+    w, st, *_ = shell
+    connect(st)
+    d = w.pages["dialer"]
+    e = d.entry
+    QApplication.clipboard().setText("+44 20 7946 0958 ext 22")
+    e.field.setFocus()
+    e.field.paste()
+    assert e.raw() == "+44 20 7946 0958 ext 22"
+    assert "Will dial +44 20 7946 0958, then extension 22 when you press Send" == e.preview.text()
+    assert e.region.text() == "GB +44"                  # shows the typed country, not US
+    assert e.region.property("detected") is True
+    e.clear()
+    assert e.region.text() == "US +1" and e.raw() == ""
+
+
+def test_call_button_states_and_reasons(shell):
+    w, st, *_ = shell
+    d = w.pages["dialer"]
+    b = d.call_btn
+    assert not b.isEnabled() and "Connect your phone" in b.toolTip()
+    assert not b.icon().isNull()                          # handset visible when disabled
+    d.set_number("3305550101")
+    assert not b.isEnabled() and "Connect your phone" in b.toolTip()
+    connect(st)
+    assert b.isEnabled() and b.toolTip() == "Call (330) 555-0101 (Enter)"
+    from core.state import Connection
+    st.set("connection", Connection.BT_OFF)
+    assert not b.isEnabled() and b.toolTip() == "Bluetooth is off"
+
+
+def test_name_query_enter_picks_then_calls(shell, qapp):
+    w, st, store, rec = shell
+    connect(st)
+    d = w.pages["dialer"]
+    d.entry.field.setText("elena")
+    d.entry.field.textEdited.emit("elena")
+    assert not d.call_btn.isEnabled()
+    assert d.entry.preview.text() == "Press Enter to choose Elena Petrova"
+    d.entry.submitted.emit()
+    assert rec["dial_requested"] == []
+    assert d.entry.raw() == "+359888123456"
+    d.entry.submitted.emit()
+    assert rec["dial_requested"] == [("+359888123456",)]
+
+
+def test_suggestion_quick_call(shell):
+    w, st, store, rec = shell
+    connect(st)
+    d = w.pages["dialer"]
+    d.set_number("216")
+    [s] = d.suggestions.items
+    d.suggestions.call.emit(s)
+    assert rec["dial_requested"] == [("+12165550123",)]
+
+
+def test_suggestions_beside_keypad_when_wide_below_when_narrow(shell, qapp):
+    w, st, *_ = shell
+    w.navigate("dialer")
+    d = w.pages["dialer"]
+    w.resize(1100, 720)
+    qapp.processEvents()
+    assert d._wide and d.suggestions.parent() is not d.column
+    w.resize(620, 620)
+    qapp.processEvents()
+    assert not d._wide
+    assert d.keypad.key_size < 64              # shrinks to fit the shorter window
+
+
+def test_voice_result_needs_confirmation(shell, qapp):
+    from PyQt6.QtCore import QObject, pyqtSignal
+    from core.intelligence import DialIntent, VoiceState, registry
+
+    class Fake(QObject):
+        state_changed = pyqtSignal(object)
+        intent = pyqtSignal(object)
+        def available(self): return True
+        def start(self): self.state_changed.emit(VoiceState.LISTENING)
+        def cancel(self): pass
+
+    w, st, store, rec = shell
+    connect(st)
+    d = w.pages["dialer"]
+    assert d.entry.voice.isHidden()                      # no provider → no control
+    fake = Fake()
+    registry.set_voice_provider(fake)
+    try:
+        assert not d.entry.voice.isHidden()
+        d.entry.voice.click()
+        assert d.entry.voice.state == VoiceState.LISTENING
+        fake.intent.emit(DialIntent(number="18004624726"))
+        assert d.call_btn.text() == "Confirm call"
+        d.entry.submitted.emit()                         # Enter does not dial voice results
+        assert rec["dial_requested"] == []
+        d.call_btn.click()
+        assert rec["dial_requested"] == [("18004624726",)]
+    finally:
+        registry.clear()
+
+
+def test_intel_panel_hidden_until_registered(shell, qapp):
+    from PyQt6.QtWidgets import QLabel
+    from core.intelligence import CallPanel, registry
+    w, *_ = shell
+    assert w.call_view.intel.isHidden()
+    registry.add_call_panel(CallPanel("ivr", "Smart IVR", factory=lambda ctx: QLabel("menu")))
+    try:
+        assert not w.call_view.intel.isHidden()
+        assert w.call_view.intel.tabs.tabText(0) == "Smart IVR"
+    finally:
+        registry.clear()
+    assert w.call_view.intel.isHidden()
+
+
+# ── Refinement: hold, extension, device page ─────────────────────────────────
+
+def test_hold_button_only_when_supported(shell, qapp):
+    from core.state import PhoneFeatures
+    w, st, store, rec = shell
+    rec["hold"] = []
+    w.hold_requested.connect(lambda: rec["hold"].append(1))
+    active_call(st)
+    hold = w.call_view.controls.hold
+    assert hold.isHidden()
+    st.set("features", PhoneFeatures(known=True, hold=True))
+    assert not hold.isHidden()
+    hold.btn.click()
+    assert rec["hold"] == [1] and not hold.btn.isChecked()   # waits for the phone
+    st.update("call", held=True)
+    assert hold.btn.isChecked() and hold.caption.text() == "Resume"
+    assert w.call_view._status.text() == "On hold"
+
+
+def test_send_extension_button(shell):
+    w, st, store, rec = shell
+    rec["ext"] = []
+    w.send_extension_requested.connect(lambda: rec["ext"].append(1))
+    active_call(st, extension="42", extension_mode="wait")
+    btn = w.call_view.controls.ext_btn
+    assert not btn.isHidden() and btn.text() == "Send extension 42"
+    btn.click()
+    assert rec["ext"] == [1]
+
+
+def test_device_page_unknowns_and_capability(shell, qapp):
+    from core.state import PhoneFeatures, PhoneStatus
+    w, st, *_ = shell
+    w.sidebar.card.details_clicked.emit()
+    page = w.pages["device"]
+    assert w.stack.currentWidget() is page
+    connect(st)
+    st.set("device_path", "/org/bluez/hci0/dev_0A_1B_2C_3D_4E_5F")
+    st.set("phone", PhoneStatus(battery=2, signal=5))
+    vals = dict(page.status.items())
+    assert vals["Battery"] == "About 40% (2 of 5)" and vals["Charging"] == "Unknown"
+    assert dict(page.conn.items())["Bluetooth address"] == "0A:1B:2C:3D:4E:5F"
+    assert dict(page.conn.items())["HD voice"] == "Unknown"
+    st.set("features", PhoneFeatures(known=True, hd_voice=True, hold=True))
+    assert dict(page.conn.items())["HD voice"] == "Supported (mSBC wideband)"
+    assert dict(page.audio.items())["Codec"] == "Only known during a call"
+    active_call(st)
+    st.set("audio_link", {"codec": "mSBC", "sample_rate": 16000, "running": True})
+    assert dict(page.audio.items())["Sample rate"] == "16 kHz"
+    assert not page.reconnect.isEnabled()                     # not during a call
+
+
+# ── Refinement: compact mode, start page, tray ───────────────────────────────
+
+def test_compact_mode_switch_keeps_call(shell, qapp):
+    w, st, store, rec = shell
+    connect(st)
+    active_call(st)
+    before = st.call
+    w.command("compact")
+    qapp.processEvents()
+    assert w.mode == "compact" and w.compact.isVisible() and not w.isVisible()
+    assert w.compact.stack.currentWidget() is w.compact._call_page
+    w.command("full")
+    qapp.processEvents()
+    assert w.isVisible() and not w.compact.isVisible()
+    assert w.stack.currentWidget() is w.call_view      # back to the call, not the last page
+    assert st.call == before
+    assert rec["hangup_requested"] == [] and rec["dial_requested"] == []
+    w.compact.controls.mute.btn.click()
+    assert rec["mute_requested"] == [(True,)]
+
+
+def test_compact_dialer_uses_shared_state(shell, qapp):
+    w, st, store, rec = shell
+    connect(st)
+    w.show_compact()
+    c = w.compact
+    for ch in "2165550123":
+        c.keypad.digit.emit(ch)
+    assert c.call_btn.isEnabled()
+    c.call_btn.click()
+    assert rec["dial_requested"] == [("2165550123",)]
+    c.close()
+    w.show_full()
+
+
+def test_compact_on_call_returns_afterwards(shell, qapp):
+    w, st, *_ = shell
+    w.cfg.ui.compact_on_call = True
+    connect(st)
+    active_call(st)
+    assert w.mode == "compact"
+    st.set("call", CallInfo())
+    QTest.qWait(1700)
+    assert w.mode == "full"
+
+
+@pytest.mark.parametrize("page", ["dialer", "favorites"])
+def test_start_page_setting(qapp, tmp_path, monkeypatch, page):
+    import ui.shell.main_window as mw
+    monkeypatch.setattr(mw, "DesktopNotifier", FakeNotifier)
+    monkeypatch.setattr(mw.ShellWindow, "WATCH_AUDIO", False)
+    store = ContactStore(tmp_path / "c.db")
+    cfg = Config()
+    cfg.ui.start_page = page
+    w = mw.ShellWindow(store, AppState(), cfg)
+    import logging
+    try:
+        assert w.stack.currentWidget() is w.pages[page]
+    finally:
+        logging.getLogger().removeHandler(w.log_handler)
+        w.deleteLater()
+        store.close()
+
+
+def test_tray_actions_follow_state(shell, qapp, monkeypatch):
+    from ui.shell.tray import ShellTray
+    w, st, store, rec = shell
+    t = ShellTray()
+    t.bind_state(st)
+    t.bind_shell(w)
+    assert not t._act_redial.isEnabled()
+    assert not t._act_disconnect.isEnabled()
+    assert t._act_answer.isHidden() if hasattr(t._act_answer, "isHidden") else not t._act_answer.isVisible()
+    connect(st)
+    store.log_call("outgoing", "+12165550123", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    st.set("last_dialled", "+12165550123")
+    assert t._act_redial.isEnabled() and t._act_redial.text() == "Redial +12165550123"
+    t._act_redial.trigger()
+    assert rec["dial_requested"] == [("+12165550123",)]
+    st.set("call", CallInfo(phase=CallPhase.INCOMING, number="+12165550123", name="Bob Chen"))
+    assert t._act_answer.isVisible() and t._act_answer.text() == "Answer Bob Chen"
+    t._act_decline.trigger()
+    assert rec["decline_requested"] == [()]
+    assert not t._act_redial.isEnabled()
+    active_call(st)
+    assert t._act_hangup.isVisible() and t._act_hangup.text() == "End call with Alice Anders"
+    t._act_compact.trigger()
+    assert w.mode == "compact"
+    t._tray.hide()

@@ -141,6 +141,10 @@ class SLCConnection:
     def dtmf(self, digit: str):
         self._send(AT.cmd_dtmf(digit))
 
+    def hold(self):
+        """Toggle hold: AT+CHLD=2 holds the active call, or resumes the held one."""
+        self._send(AT.cmd_chld("2"))
+
     def set_speaker_volume(self, gain: int):
         self._send(AT.cmd_volume_speaker(gain))
 
@@ -239,6 +243,11 @@ class SLCConnection:
             if self._state == SLCState.BRSF_SENT:
                 if event.kind == "brsf":
                     logger.debug("AG features: 0x%x", event.params.get("features", 0))
+                    feats = event.params.get("features", 0)
+                    self._emit_indicator("ag_features", feats)
+                    # HD voice possible: AG does codec negotiation (bit 9) and we offer mSBC
+                    self._emit_indicator("hd_capable",
+                                         int(bool(feats & (1 << 9)) and self._preferred_codec == "msbc"))
                 elif event.kind == "ok":
                     # After BRSF OK, send BAC (codec negotiation)
                     self._send(AT.cmd_bac(self._preferred_codec))
@@ -275,6 +284,9 @@ class SLCConnection:
                     self._state = SLCState.CHLD_TEST_SENT
 
             elif self._state == SLCState.CHLD_TEST_SENT:
+                if event.kind == "chld":
+                    modes = event.params.get("modes", [])
+                    self._emit_indicator("hold_supported", int("2" in modes))
                 if event.kind in ("ok", "error", "chld"):
                     # chld response arrives before OK — collect both then move on
                     if event.kind in ("ok", "error"):
@@ -406,7 +418,10 @@ class SLCConnection:
         self._indicator_map = {i + 1: name for i, name in enumerate(names)}
         logger.debug("Indicator map: %s", self._indicator_map)
 
-    STATUS_INDICATORS = ("battchg", "signal", "service", "roam")
+    # Reported to on_indicator. Besides the phone's +CIND indicators, two
+    # derived from the handshake: ag_features (+BRSF bitmap), hold_supported.
+    STATUS_INDICATORS = ("battchg", "signal", "service", "roam", "callheld",
+                         "ag_features", "hd_capable", "hold_supported")
 
     def _emit_indicator(self, name: str, value: int):
         if name in self.STATUS_INDICATORS and self._on_indicator:

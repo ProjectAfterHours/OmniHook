@@ -283,3 +283,33 @@ shell = "next"
 ```
 
 Launching from the app grid opens the window. "Launch at login" (Settings) starts it in the background (`--minimised`). A second launch raises the running instance instead of starting a second Bluetooth stack.
+
+## 15. Refinement (second iteration, 2026-12-18)
+
+Built on the same AppState, services and design tokens; reusable pieces live in
+`ui/shell/components/` and are shared by the full window and the compact window.
+
+| Component | Where it's used | Notes |
+|---|---|---|
+| `NumberEntry` (+ `RegionButton`, `VoiceButton`) | Dialer, compact | Paste, editing keys, names, vanity numbers, extensions; preview of the exact number sent. A typed `+CC` overrides the region and the region chip shows it, dimmed. |
+| `CallButton` | Dialer, compact | Handset always visible; dashed muted look when disabled; tooltip gives the reason. |
+| `ContactSuggestions` | Dialer (beside keypad when wide, below the entry when narrow), compact | `core/services/suggest.py`: names, organisation, any number on the card with its type, favourites and 90-day call history; index rebuilt only on contact/call changes. |
+| `AudioSelector` | Dialer, call screen, compact | Same commands as Settings. `DeviceWatcher` follows `pactl subscribe`; a missing device shows as unavailable (PipeWire falls back to the default). |
+| `CallControls` | Call screen, compact | Mute, keypad, Hold (only if the phone reports AT+CHLD=2), audio, end / answer / decline, Send extension. |
+| `ConnectionIndicator`, `DeviceCard` | Compact, sidebar | The card opens the phone details page. |
+
+**Dialling extensions:** `, 123` sends after 2 s per comma; `; 123`, `ext 123`, `x123` wait for **Send extension** (Ctrl+Enter).
+
+**HD voice:** "HD capable" comes from the handshake (AG codec negotiation and mSBC offered). The codec and sample rate shown during a call come from the live SCO link. The handshake indicators (battery, signal, features) are now remembered and applied when the phone counts as connected; before this, the first values were dropped until the next 10-second refresh.
+
+**Hold:** sends AT+CHLD=2 and changes the screen only when the phone reports `callheld`.
+
+**Compact window:** `Ctrl+Shift+M`, the tray, or Settings. Switching windows never touches the phone or the audio. Options: compact during calls (and back afterwards), keep on top (X11 only; on Wayland the window menu's *Always on Top* does it), and the window size is remembered (GNOME on Wayland decides positions).
+
+**Startup:** open on Recents (default), Contacts, Favorites, Dialer or the last page; start as the full window, the compact window or the tray only; closing keeps HandsFree in the tray (optional).
+
+**Tray:** status line, Open, Compact dialer, Answer/Decline (named caller), Show call, Mute microphone, End call (named), Redial (number shown), Reconnect, Disconnect, Sync, Silence incoming calls, Quit. Each item is enabled only when it applies.
+
+**Intelligence hooks** (`core/intelligence.py`): the voice button and the in-call side panel stay hidden until the intelligence engine registers an available provider or panel. Voice results only fill the entry: Enter won't dial them, and the button reads **Confirm call**.
+
+**High DPI:** icons render at the screen's scale (at least 2×), and fractional scaling uses pass-through rounding.

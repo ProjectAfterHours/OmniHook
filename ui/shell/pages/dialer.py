@@ -1,209 +1,213 @@
-"""Dialer: formatted entry, keypad, live preview of what will be dialled."""
+"""Dialer: number entry, keypad, call button, audio, and contact suggestions.
+
+Wide windows show suggestions beside the keypad; narrow ones show them under
+the number entry. All pieces are shared with the compact window.
+"""
 from __future__ import annotations
 
-import re
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
 
-import phonenumbers
-from PyQt6.QtCore import Qt
-from PyQt6.QtWidgets import QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
-
-from core import dialing
-from core.services import people
-from ui.design import icons
+from ui.shell.components.controls import AudioSelector, CallButton, ContactSuggestions
+from ui.shell.components.number_entry import (  # noqa: F401  (re-exported for callers/tests)
+    NumberEntry, as_you_type, dial_hint, is_name_query, normalise_input,
+)
 from ui.shell.context import ShellContext
 from ui.shell.keypad import Keypad
-from ui.shell.widgets import Avatar, IconButton, PageHeader, label, page_layout, palette
+from ui.shell.widgets import PageHeader, label, page_layout
 
-# Digits, dial symbols, keypad letters (1-800-GO-CISCO) and the separators
-# people type between letter groups.
-_ALLOWED = re.compile(r"[^0-9A-Za-z+*#,; \-().]")
-_SEPS = re.compile(r"[ \-().]")
+WIDE = 720           # page width at which suggestions move beside the keypad
+COLUMN_W = 360
 
 
-def normalise_input(text: str) -> str:
-    """Keep letters and separators only when the number spells something."""
-    text = _ALLOWED.sub("", text or "")
-    if dialing.has_letters(text):
-        return text.upper()
-    return _SEPS.sub("", text)
+class DialController:
+    """Behaviour shared by the Dialer page and the compact window: entry ↔
+    suggestions ↔ keypad ↔ call button. No call state of its own."""
 
+    def __init__(self, ctx: ShellContext, entry: NumberEntry, keypad: Keypad,
+                 call_btn: CallButton, suggestions: ContactSuggestions, status=None):
+        self.ctx, self.entry, self.keypad = ctx, entry, keypad
+        self.call_btn, self.sugg, self.status = call_btn, suggestions, status
+        entry.changed.connect(self._on_changed)
+        entry.submitted.connect(self.submit)
+        entry.navigate.connect(suggestions.move)
+        keypad.digit.connect(self._key)
+        call_btn.clicked.connect(self.call)
+        suggestions.picked.connect(self.pick)
+        suggestions.call.connect(self.call_suggestion)
+        ctx.state.changed.connect(lambda n: n in ("connection", "call", "region") and self.refresh())
+        ctx.state.contacts_changed.connect(lambda: self._on_changed(entry.raw()))
+        self._on_changed(entry.raw())
 
-def as_you_type(raw: str, region: str) -> str:
-    """Format partial input for display; letters, service codes and no-region are left alone."""
-    if not raw or not region or dialing.has_letters(raw) or any(c in raw for c in "*#,;"):
-        return raw
-    try:
-        f = phonenumbers.AsYouTypeFormatter(region)
-        out = ""
-        for ch in raw:
-            out = f.input_digit(ch)
-        return out
-    except Exception:
-        return raw
+    def _key(self, d: str):
+        self.entry.append(d)
+        self.entry.focus()
 
+    def _on_changed(self, raw: str):
+        self.sugg.update_for(raw)
+        self.refresh()
 
-def dial_hint(raw: str, region: str) -> str:
-    if not raw:
-        return ""
-    plan = dialing.prepare_dial(raw, region)
-    if plan.kind == "emergency":
-        return "Emergency number: dialled exactly as typed"
-    if plan.kind == "service":
-        return "Service code: sent to your phone as typed"
-    if plan.kind == "short":
-        return "Short code: dialled as typed"
-    if not region:
-        return "Dialled as typed. Set your country in Settings to format numbers."
-    if plan.kind in ("e164", "international") and plan.number.startswith("+"):
-        return f"Will dial {dialing.format_for_display(plan.number, None)}"
-    if dialing.has_letters(raw):
-        return f"Will dial {plan.number} (letters as keypad digits)"
-    return "Dialled as typed"
+    def refresh(self):
+        e = self.entry
+        blocker = self.ctx.state.dial_blocker()
+        if e.is_name_query():
+            top = self.sugg.current()
+            ok = False
+            reason = f"Press Enter to choose {top.name}" if top else "No contact matches that name"
+            if not self.sugg.items:
+                e.preview.setText("No contact matches. Type a number to dial it.")
+            else:
+                e.preview.setText(f"Press Enter to choose {top.name}" if top else "")
+        else:
+            ok = e.is_dialable() and not blocker
+            reason = blocker if (blocker and e.raw()) else ("" if ok else "Enter a number to call")
+        voice = e.source == "voice"
+        self.call_btn.set_label("Confirm call" if voice else "Call")
+        target = e.plan().display if ok else ""
+        self.call_btn.set_state(ok, blocker or reason, target)
+        if voice and ok:
+            e.preview.setText(f"Heard: {target}. Press Confirm call to dial.")
+        if self.status is not None:
+            self.status.setText(blocker)
+            self.status.setVisible(bool(blocker))
+
+    def submit(self):
+        """Enter: call a manually entered number; pick the top match for a name."""
+        e = self.entry
+        if e.is_name_query():
+            top = self.sugg.current()
+            if top:
+                self.pick(top)
+            return
+        if e.source == "voice":
+            return                       # voice results need the explicit button
+        self.call()
+
+    def pick(self, s):
+        self.entry.set_number(s.number, source="suggestion")
+        self.entry.focus()
+
+    def call(self):
+        if not self.call_btn.isEnabled():
+            return
+        number = self.entry.raw()
+        self.ctx.dial(number)
+        self.entry.set_number("")
+
+    def call_suggestion(self, s):
+        if self.ctx.state.dial_blocker():
+            self.pick(s)
+            return
+        self.ctx.dial(s.number)
+        self.entry.set_number("")
 
 
 class DialerPage(QWidget):
     def __init__(self, ctx: ShellContext, parent=None):
         super().__init__(parent)
         self.ctx = ctx
-        self._raw = ""
         v = page_layout(self)
         v.addWidget(PageHeader("Dialer"))
-        v.addStretch(1)
 
-        col = QVBoxLayout()
-        col.setSpacing(10)
-        col.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        self.body = QHBoxLayout()
+        self.body.setSpacing(28)
+        v.addLayout(self.body, 1)
 
-        # contact match chip
-        self._match = QWidget()
-        mh = QHBoxLayout(self._match)
-        mh.setContentsMargins(0, 0, 0, 0)
-        mh.setSpacing(8)
-        mh.addStretch(1)
-        self._match_avatar = Avatar(24)
-        self._match_name = label("", "muted")
-        mh.addWidget(self._match_avatar)
-        mh.addWidget(self._match_name)
-        mh.addStretch(1)
-        self._match.setFixedHeight(28)
-        col.addWidget(self._match)
-
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        row.addSpacing(40)
-        self.field = QLineEdit()
-        self.field.setProperty("role", "dial")
-        self.field.setPlaceholderText("Enter a number or 1-800-NAME")
-        self.field.setAccessibleName("Number to dial")
-        self.field.setMinimumWidth(280)
-        self.field.textEdited.connect(self._on_edited)
-        self.field.returnPressed.connect(self.call)
-        row.addWidget(self.field, 1)
-        self._back = IconButton("backspace", "Delete (hold to clear)", color_role="text_muted", size=22)
-        self._back.setAutoRepeat(True)
-        self._back.setAutoRepeatDelay(500)
-        self._back.clicked.connect(self._backspace)
-        row.addWidget(self._back)
-        col.addLayout(row)
-
-        self._hint = label("", "caption")
-        self._hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._hint.setFixedHeight(20)
-        col.addWidget(self._hint)
-        col.addSpacing(8)
-
+        # Dial column
+        self.column = QWidget()
+        self.column.setMaximumWidth(COLUMN_W + 40)
+        col = QVBoxLayout(self.column)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(14)
+        col.addStretch(1)
+        self.entry = NumberEntry(ctx)
+        col.addWidget(self.entry)
+        self.narrow_slot = QVBoxLayout()
+        col.addLayout(self.narrow_slot)
         self.keypad = Keypad(64)
-        self.keypad.digit.connect(self._append)
         col.addWidget(self.keypad, 0, Qt.AlignmentFlag.AlignHCenter)
-        col.addSpacing(14)
+        col.addSpacing(4)
+        self.call_btn = CallButton()
+        col.addWidget(self.call_btn, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.status = label("", "caption")
+        self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        col.addWidget(self.status)
+        self.audio = AudioSelector(ctx)
+        col.addWidget(self.audio)
+        col.addStretch(2)
 
-        self._call = QPushButton()
-        self._call.setProperty("kind", "call")
-        self._call.setProperty("tone", "success")
-        self._call.setToolTip("Call (Enter)")
-        self._call.setAccessibleName("Call")
-        self._call.setCursor(Qt.CursorShape.PointingHandCursor)
-        self._call.clicked.connect(self.call)
-        col.addWidget(self._call, 0, Qt.AlignmentFlag.AlignHCenter)
+        # Suggestions
+        self.suggestions = ContactSuggestions(ctx)
+        self.suggestions.setMinimumWidth(260)
+        self.body.addWidget(self.column, 1)
+        self._wide = None
+        self.controller = DialController(ctx, self.entry, self.keypad, self.call_btn,
+                                         self.suggestions, self.status)
+        self.entry.changed.connect(lambda _: self._apply_layout())
+        self._apply_layout()
 
-        self._status = label("", "caption")
-        self._status.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        col.addWidget(self._status)
-
-        v.addLayout(col)
-        v.addStretch(2)
-        ctx.state.changed.connect(self._on_state)
-        self._refresh()
-        self.retheme(palette())
-
-    def retheme(self, p):
-        from PyQt6.QtCore import QSize
-        self._call.setIcon(icons.icon("phone-filled", p.on_solid, 24))
-        self._call.setIconSize(QSize(24, 24))
-
-    # ── input ──
-    def _on_edited(self, text: str):
-        self._raw = normalise_input(text)
-        self._refresh(keep_cursor=True)
-
-    def _append(self, d: str):
-        self._raw = normalise_input(self._raw + d)
-        self._refresh()
-        self.field.setFocus()
-
-    def _backspace(self):
-        self._raw = self._raw[:-1]
-        self._refresh()
+    # Compatibility for callers (window shortcuts, recents "edit before call")
+    @property
+    def field(self):
+        return self.entry.field
 
     def set_number(self, number: str):
-        self._raw = normalise_input(number)
-        self._refresh()
-
-    def _refresh(self, keep_cursor: bool = False):
-        region = self.ctx.state.region
-        shown = as_you_type(self._raw, region)
-        if self.field.text() != shown:
-            self.field.setText(shown)
-        self.field.setCursorPosition(len(shown))
-        self._hint.setText(dial_hint(self._raw, region))
-        self._back.setVisible(bool(self._raw))
-        c = self.ctx.contacts.lookup(dialing.prepare_dial(self._raw, region).number) \
-            if len(re.sub(r"\D", "", dialing.clean(self._raw))) >= 6 else None
-        if c:
-            self._match_avatar.set(c.effective_name, people.photo_for(c), c.phone_uid or c.effective_name)
-            self._match_name.setText(c.effective_name)
-        self._match_avatar.setVisible(bool(c))
-        self._match_name.setVisible(bool(c))
-        self._on_state("connection")
-
-    def _on_state(self, name: str):
-        if name in ("connection", "call"):
-            ok = self.ctx.state.connected and not self.ctx.state.in_call
-            self._call.setEnabled(ok and bool(self._raw))
-            if not self.ctx.state.connected:
-                self._status.setText("Connect your phone to place calls")
-            elif self.ctx.state.in_call:
-                self._status.setText("A call is in progress")
-            else:
-                self._status.setText("")
-        if name == "region":
-            self._refresh()
-
-    def call(self):
-        if self._raw and self.ctx.state.connected and not self.ctx.state.in_call:
-            number = self._raw
-            self.ctx.dial(number)
-            self._raw = ""
-            self._refresh()
+        self.entry.set_number(number)
 
     def focus_field(self):
-        self.field.setFocus()
+        self.entry.focus()
+
+    def call(self):
+        self.controller.call()
+
+    # Layout
+    def _apply_layout(self):
+        wide = self.width() >= WIDE
+        if wide != self._wide:
+            self._wide = wide
+            self.suggestions.setParent(None)
+            if wide:
+                self.body.addWidget(self.suggestions, 1)
+                self.suggestions.setMaximumHeight(16777215)
+                self.suggestions.title.show()
+                self.body.setAlignment(self.column, Qt.AlignmentFlag.AlignTop)
+            else:
+                self.narrow_slot.addWidget(self.suggestions)
+                self.suggestions.title.hide()
+            self.suggestions.show()
+        if not wide:
+            has = bool(self.entry.raw()) and bool(self.suggestions.items)
+            self.suggestions.setVisible(has)
+            self.suggestions.setFixedHeight(self.suggestions.preferred_height(2))
+        self.keypad.set_key_size(self._fit_key_size())
+
+    def _fit_key_size(self) -> int:
+        """Largest key (40–64 px) that fits the height left over, so nothing overlaps."""
+        used = 70 + self.entry.sizeHint().height() + self.call_btn.sizeHint().height() \
+            + self.audio.sizeHint().height() + 14 * 5 + 24
+        if self.suggestions.isVisibleTo(self) and not self._wide:
+            used += self.suggestions.height() + 14
+        avail = self.height() - used
+        for k in (64, 60, 56, 52, 48, 44, 40):
+            if 4 * k + 3 * max(10, k // 4) <= avail:
+                return k
+        return 40
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._apply_layout()
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._apply_layout()
+        QTimer.singleShot(0, self.entry.focus)
 
     def keyPressEvent(self, e):
         t = e.text()
         if t and (t in "0123456789*#+" or (t.isascii() and t.isalpha())) \
-                and not self.field.hasFocus():
-            self._append(t)
+                and not self.entry.field.hasFocus():
+            self.entry.append(t)
             self.keypad.flash(t)
+            self.entry.focus()
             return
         super().keyPressEvent(e)

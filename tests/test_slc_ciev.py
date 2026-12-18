@@ -331,7 +331,7 @@ class TestStatusIndicators:
         got = []
         slc = _make_slc(on_indicator=lambda n, v: got.append((n, v)))
         slc._apply_cind_values([1, 0, 0, 4, 2])
-        assert got == [("signal", 4), ("battchg", 2)]
+        assert got == [("callheld", 0), ("signal", 4), ("battchg", 2)]
         assert slc._call_state == CallState.ACTIVE
 
     def test_keepalive_cind_reply_refreshes_without_touching_calls(self):
@@ -340,10 +340,31 @@ class TestStatusIndicators:
         slc = _make_slc(on_indicator=lambda n, v: got.append((n, v)),
                         on_call_ended=lambda: ended.append(1))
         slc._dispatch("+CIND: 0,0,0,2,1")
-        assert got == [("signal", 2), ("battchg", 1)]
+        assert got == [("callheld", 0), ("signal", 2), ("battchg", 1)]
         assert ended == []
 
     def test_no_callback_is_fine(self):
         slc = _make_slc()
         slc._handle_ciev({"index": 5, "value": 3})
         slc._dispatch("+CIND: 0,0,0,2,1")
+
+
+class TestHandshakeFeatures:
+    def _slc(self):
+        from bluetooth.slc import SLCConnection
+        got = []
+        slc = SLCConnection.__new__(SLCConnection)
+        slc._on_indicator = lambda n, v: got.append((n, v))
+        slc._preferred_codec = "msbc"
+        return slc, got
+
+    def test_hd_capable_needs_ag_codec_negotiation_and_msbc(self):
+        slc, got = self._slc()
+        slc._emit_indicator("hd_capable", 1)
+        slc._emit_indicator("callheld", 2)
+        slc._emit_indicator("call", 1)          # call state is not a status indicator
+        assert got == [("hd_capable", 1), ("callheld", 2)]
+
+    def test_chld_command(self):
+        from bluetooth import at_handler as AT
+        assert AT.cmd_chld("2") == "AT+CHLD=2"

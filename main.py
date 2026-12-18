@@ -124,6 +124,10 @@ def main():
     # Qt requires QApplication before any QWidget
     from PyQt6.QtWidgets import QApplication
     from PyQt6.QtGui import QIcon
+    # Fractional display scaling (e.g. 150%, 175%) without rounding: crisp text and icons.
+    from PyQt6.QtCore import Qt as _Qt
+    from PyQt6.QtGui import QGuiApplication as _QGA
+    _QGA.setHighDpiScaleFactorRoundingPolicy(_Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("HandsFree")
     qt_app.setApplicationDisplayName("HandsFree")

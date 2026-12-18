@@ -255,3 +255,28 @@ def test_letters_to_digits_keypad_mapping():
     assert letters_to_digits("ABC DEF GHI JKL MNO PQRS TUV WXYZ") == \
         "222 333 444 555 666 7777 888 9999"
     assert letters_to_digits("555-0101") == "555-0101"
+
+
+# ── Extensions ───────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("raw,number,ext,mode,pause", [
+    ("330-555-0101, 123", "+13305550101", "123", "pause", 2),
+    ("330-555-0101,,,45", "+13305550101", "45", "pause", 6),
+    ("330-555-0101;77", "+13305550101", "77", "wait", 0),
+    ("330-555-0101 ext 4410", "+13305550101", "4410", "wait", 0),
+    ("330-555-0101 ext. 9", "+13305550101", "9", "wait", 0),
+    ("330-555-0101 x123", "+13305550101", "123", "wait", 0),
+    ("+44 20 7946 0958 ext 22", "+442079460958", "22", "wait", 0),
+    ("1-800-GO-CISCO x5", "+18004624726", "5", "wait", 0),
+])
+def test_extensions(raw, number, ext, mode, pause):
+    from core.dialing import prepare_dial
+    p = prepare_dial(raw, "US")
+    assert (p.number, p.extension, p.extension_mode, p.pause_seconds) == (number, ext, mode, pause)
+    assert p.display.endswith(f"ext. {ext}")
+
+
+@pytest.mark.parametrize("raw", ["911", "*#06#", "1-800-SAX", "x12", "555 x1"])
+def test_not_extensions(raw):
+    from core.dialing import prepare_dial
+    assert prepare_dial(raw, "US").extension == ""

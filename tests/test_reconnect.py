@@ -21,6 +21,8 @@ def _app(**attrs):
     """
     from core.state import AppState
     attrs.setdefault("_state", AppState())
+    attrs.setdefault("_indicators", {})
+    attrs.setdefault("_reconnect_once", "")
     return types.SimpleNamespace(**attrs)
 
 
@@ -130,6 +132,9 @@ class TestManualDisconnectResetOnAutoReconnect:
             _refresh_devices=MagicMock(),
             _should_sync=MagicMock(return_value=False),
             _state=__import__("core.state", fromlist=["AppState"]).AppState(),
+            _replay_indicators=MagicMock(),
+            _indicators={},
+            _reconnect_once="",
         )
 
     def test_manual_disconnect_cleared_on_auto_reconnect(self):

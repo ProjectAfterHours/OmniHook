@@ -47,6 +47,8 @@ class SettingsPage(QWidget):
         self._col.addStretch(1)
 
         ctx.state.changed.connect(self._on_state)
+        if ctx.audio_devices is not None:
+            ctx.audio_devices.changed.connect(self.reload_audio_devices)
         for f in ("connection", "devices", "sync", "audio", "region", "notifications_muted"):
             self._on_state(f)
 
@@ -247,7 +249,62 @@ class SettingsPage(QWidget):
         self._login.setChecked(desktop.autostart_enabled())
         self._login.toggled.connect(lambda on: self.ctx.command("autostart", on))
         c.body.addWidget(form_row("Launch at login", self._login, "Starts in the background, ready for calls"))
+        c.body.addWidget(hline())
+        ui = self.ctx.cfg.ui
+        self._start_page = QComboBox()
+        self._start_page.setAccessibleName("Open on")
+        for key, text in (("recents", "Recents"), ("contacts", "Contacts"), ("favorites", "Favorites"),
+                          ("dialer", "Dialer"), ("last", "Last page used")):
+            self._start_page.addItem(text, key)
+        self._start_page.setCurrentIndex(max(0, self._start_page.findData(ui.start_page)))
+        self._start_page.activated.connect(
+            lambda i: self.ctx.command("start_page", self._start_page.itemData(i)))
+        c.body.addWidget(form_row("Open on", self._start_page, "The page shown when HandsFree opens"))
+        self._start_mode = QComboBox()
+        self._start_mode.setAccessibleName("Start as")
+        for key, text in (("full", "Full window"), ("compact", "Compact window"), ("tray", "Tray only")):
+            self._start_mode.addItem(text, key)
+        self._start_mode.setCurrentIndex(max(0, self._start_mode.findData(ui.start_mode)))
+        self._start_mode.activated.connect(
+            lambda i: self.ctx.command("start_mode", self._start_mode.itemData(i)))
+        c.body.addWidget(form_row("Start as", self._start_mode,
+                                  "Tray only needs a tray (GNOME: the AppIndicator extension)"))
         self._col.addWidget(c)
+
+        w = Card("Windows")
+        self._close_tray = Switch()
+        self._close_tray.setAccessibleName("Keep running when closed")
+        self._close_tray.setChecked(ui.close_to_tray)
+        self._close_tray.toggled.connect(lambda on: self.ctx.command("close_to_tray", on))
+        from PyQt6.QtWidgets import QSystemTrayIcon
+        tray = QSystemTrayIcon.isSystemTrayAvailable()
+        w.body.addWidget(form_row("Keep running when closed", self._close_tray,
+                                  "Closing the window leaves HandsFree in the tray, connected to your phone"
+                                  if tray else "No tray found, so closing the window quits HandsFree"))
+        self._close_tray.setEnabled(tray)
+        w.body.addWidget(hline())
+        self._compact_call = Switch()
+        self._compact_call.setAccessibleName("Compact window during calls")
+        self._compact_call.setChecked(ui.compact_on_call)
+        self._compact_call.toggled.connect(lambda on: self.ctx.command("compact_on_call", on))
+        w.body.addWidget(form_row("Compact window during calls", self._compact_call,
+                                  "Switches to the small window when a call starts, and back afterwards"))
+        w.body.addWidget(hline())
+        from ui.shell.compact import keep_above_supported
+        self._on_top = Switch()
+        self._on_top.setAccessibleName("Keep compact window on top")
+        self._on_top.setChecked(ui.compact_on_top)
+        self._on_top.toggled.connect(lambda on: self.ctx.command("compact_on_top", on))
+        self._on_top.setEnabled(keep_above_supported())
+        w.body.addWidget(form_row("Keep compact window on top", self._on_top,
+                                  "Works on X11. On Wayland, use the window menu's \u201cAlways on Top\u201d "
+                                  "(right-click the title bar)" if not keep_above_supported()
+                                  else "Keeps the compact window above other windows"))
+        w.body.addWidget(hline())
+        open_compact = QPushButton("Open compact window")
+        open_compact.clicked.connect(lambda: self.ctx.command("compact"))
+        w.body.addWidget(form_row("Compact window", open_compact, "Shortcut: Ctrl+Shift+M"))
+        self._col.addWidget(w)
 
     # ── About ────────────────────────────────────────────────────────────────
     def _build_about(self):

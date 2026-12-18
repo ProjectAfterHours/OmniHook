@@ -13,6 +13,7 @@ from PyQt6.QtGui import QColor, QGuiApplication, QPalette
 from PyQt6.QtWidgets import QApplication
 
 from ui.design.tokens import (
+    _mix,
     CALL_BTN, CONTROL_H, DARK, GNOME_ACCENTS, LIGHT, RADIUS, TYPE, Palette, with_accent,
 )
 
@@ -203,6 +204,45 @@ QPushButton[kind="toggle"]:hover {{ background: {p.hover}; }}
 QPushButton[kind="toggle"]:checked {{ background: {p.text}; }}
 QPushButton[kind="chip"] {{ min-height: 28px; border-radius: 14px; padding: 0 14px; font-size: {t['caption']}px; }}
 QPushButton[kind="chip"]:checked {{ background: {p.accent_soft}; border-color: {p.accent}; }}
+
+/* ── Dial controls (shared by Dialer and compact window) ── */
+QFrame#NumberEntry {{ background: {p.surface}; border: 1px solid {p.outline};
+    border-radius: {r['lg']}px; }}
+QFrame#NumberEntry[focused="true"] {{ border: 2px solid {p.accent}; }}
+QFrame#NumberEntry QLineEdit {{ background: transparent; border: none; padding: 0 4px;
+    font-size: {t['dial'] - 6}px; font-weight: 400; min-height: 44px; }}
+QFrame#NumberEntry[compact="true"] QLineEdit {{ font-size: {t['title'] + 2}px; min-height: 36px; }}
+QPushButton[kind="region"] {{ background: {p.surface_alt}; border: 1px solid transparent;
+    border-radius: {r['md']}px; min-height: 32px; padding: 0 8px; font-weight: 600;
+    font-size: {t['caption'] + 1}px; }}
+QPushButton[kind="region"]:hover {{ background: {p.hover}; }}
+QPushButton[kind="region"]:focus {{ border: 1px solid {p.accent}; }}
+QPushButton[kind="region"][detected="true"] {{ color: {p.text_muted}; }}
+QPushButton[kind="dial"] {{ background: {p.success}; color: {p.on_solid}; border: 2px solid transparent;
+    border-radius: {CALL_BTN // 2}px; min-height: {CALL_BTN - 4}px; padding: 0 28px 0 22px;
+    font-size: {t['title']}px; font-weight: 600; }}
+QPushButton[kind="dial"]:hover {{ background: {_mix(p.success, "#000000", 0.12)}; }}
+QPushButton[kind="dial"]:pressed {{ background: {_mix(p.success, "#000000", 0.22)}; }}
+QPushButton[kind="dial"]:focus {{ border: 2px solid {p.text}; }}
+QPushButton[kind="dial"]:disabled {{ background: {p.surface_alt}; color: {p.text_muted};
+    border: 1px dashed {p.outline}; }}
+QPushButton[kind="dial"][round="true"] {{ padding: 0; min-width: {CALL_BTN}px; max-width: {CALL_BTN}px;
+    min-height: {CALL_BTN}px; max-height: {CALL_BTN}px; }}
+QPushButton[kind="device"] {{ background: transparent; border: 1px solid {p.outline};
+    border-radius: 15px; min-height: 30px; padding: 0 12px 0 8px; font-size: {t['caption']}px;
+    text-align: left; }}
+QPushButton[kind="device"]:hover {{ background: {p.hover}; }}
+QPushButton[kind="device"]:focus {{ border: 1px solid {p.accent}; }}
+QPushButton[kind="device"][unavailable="true"] {{ color: {p.warning}; border-color: {p.warning}; }}
+QFrame#DeviceCard[clickable="true"]:hover {{ border-color: {p.accent}; }}
+QFrame#DeviceCard:focus {{ border: 1px solid {p.accent}; }}
+QFrame#Suggestions {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: {r['lg']}px; }}
+QFrame#IntelPanel {{ background: {p.surface}; border-left: 1px solid {p.outline}; }}
+QPushButton[kind="voice"] {{ background: transparent; border: none; min-width: 32px; max-width: 32px;
+    min-height: 32px; border-radius: 16px; padding: 0; }}
+QPushButton[kind="voice"]:hover {{ background: {p.hover}; }}
+QPushButton[kind="voice"][state="listening"] {{ background: {p.danger}; }}
+QPushButton[kind="voice"][state="processing"] {{ background: {p.accent_soft}; }}
 
 /* ── Sliders / checkboxes ── */
 QSlider::groove:horizontal {{ height: 4px; background: {p.outline}; border-radius: 2px; }}

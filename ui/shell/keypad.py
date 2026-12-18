@@ -25,6 +25,7 @@ class _Key(QPushButton):
         lay.setSpacing(0)
         lay.addStretch(1)
         d = QLabel(digit)
+        self._digit_label = d
         d.setAlignment(Qt.AlignmentFlag.AlignCenter)
         d.setStyleSheet(f"font-size: {int(size * 0.34)}px; font-weight: 400; padding: 0; margin: 0;")
         d.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
@@ -72,12 +73,24 @@ class Keypad(QWidget):
         self._keys: dict[str, _Key] = {}
         for i, (d, letters) in enumerate(KEYS):
             k = _Key(d, letters, key_size)
-            k.setStyleSheet(f"QPushButton {{ border-radius: {key_size // 2}px; min-width: {key_size}px; "
-                            f"max-width: {key_size}px; min-height: {key_size}px; "
-                            f"max-height: {key_size}px; }}")
             k.released.connect(lambda k=k: self._released(k))
             g.addWidget(k, i // 3, i % 3, Qt.AlignmentFlag.AlignCenter)
             self._keys[d] = k
+        self.key_size = 0
+        self.set_key_size(key_size)
+
+    def set_key_size(self, size: int):
+        """Resize keys (the dialer shrinks them on short windows)."""
+        if size == self.key_size:
+            return
+        self.key_size = size
+        self.layout().setSpacing(max(10, size // 4))
+        for k in self._keys.values():
+            k.setFixedSize(size, size)
+            k.setStyleSheet(f"QPushButton {{ border-radius: {size // 2}px; min-width: {size}px; "
+                            f"max-width: {size}px; min-height: {size}px; max-height: {size}px; }}")
+            k._digit_label.setStyleSheet(f"font-size: {int(size * 0.34)}px; font-weight: 400; "
+                                         "padding: 0; margin: 0;")
 
     def _released(self, k: _Key):
         if k.was_long() and k.digit == "0" and self._allow_plus:

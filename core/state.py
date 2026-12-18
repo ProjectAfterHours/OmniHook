@@ -38,6 +38,9 @@ class CallInfo:
     direction: str = ""               # incoming | outgoing
     started_at: Optional[float] = None  # monotonic; set when ACTIVE (or dialing)
     dtmf: str = ""                    # digits sent this call
+    held: bool = False                # call is on hold (HFP callheld)
+    extension: str = ""               # extension still to send ("" once sent)
+    extension_mode: str = ""          # pause (automatic) | wait (user sends)
 
     def duration(self, now: Optional[float] = None) -> int:
         if self.started_at is None:
@@ -51,10 +54,25 @@ class PhoneStatus:
     signal: Optional[int] = None      # 0–5
     service: Optional[bool] = None
     roaming: Optional[bool] = None
+    charging: Optional[bool] = None   # HFP does not report it; None = unknown
 
     @property
     def battery_percent(self) -> Optional[int]:
         return None if self.battery is None else round(self.battery * 20)
+
+
+@dataclass(frozen=True)
+class PhoneFeatures:
+    """What the connected phone supports (from the HFP handshake).
+
+    hd_voice is *capability* (both sides can do mSBC); the codec actually in
+    use on a call is in AppState.audio_link / codec.
+    """
+    known: bool = False
+    hd_voice: bool = False
+    hold: bool = False
+    three_way: bool = False
+    voice_recognition: bool = False
 
 
 @dataclass(frozen=True)
@@ -83,7 +101,7 @@ class AppState(QObject):
 
     FIELDS = ("connection", "device_name", "device_path", "devices", "phone",
               "call", "muted", "notifications_muted", "missed_calls", "sync",
-              "audio", "audio_link", "region", "codec")
+              "audio", "audio_link", "region", "codec", "features", "last_dialled")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -101,6 +119,8 @@ class AppState(QObject):
         self.audio_link: dict = {}
         self.region: str = ""
         self.codec: int = 1
+        self.features: PhoneFeatures = PhoneFeatures()
+        self.last_dialled: str = ""
 
     def set(self, name: str, value) -> None:
         if name not in self.FIELDS:
@@ -122,3 +142,15 @@ class AppState(QObject):
     @property
     def in_call(self) -> bool:
         return self.call.phase != CallPhase.IDLE
+
+    def dial_blocker(self) -> str:
+        """Why a call can't be placed right now ("" if it can)."""
+        if self.connection == Connection.BT_OFF:
+            return "Bluetooth is off"
+        if self.connection == Connection.CONNECTING:
+            return "Connecting to your phone…"
+        if not self.connected:
+            return "Connect your phone to place calls"
+        if self.in_call:
+            return "A call is already in progress"
+        return ""

@@ -13,6 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 from PyQt6.QtCore import QObject
+from PyQt6.QtTest import QTest
 from PyQt6.QtWidgets import QApplication
 
 import core.app as appmod
@@ -89,6 +90,8 @@ def app(qapp, tmp_path, monkeypatch):
     a._state = AppState()
     a._popup_cls = None
     a._link_timer = None
+    a._indicators = {}
+    a._reconnect_once = ""
     yield a
     if a._reconnect_timer:
         a._reconnect_timer.cancel()
@@ -366,3 +369,77 @@ def test_vanity_number_dialled_as_digits(app):
     app._hfp.dial.assert_called_once_with("+18004624726", DEV)
     [entry] = log(app)
     assert entry.number == "+18004624726"
+
+
+class TestRefinementController:
+    def test_indicators_before_connect_are_replayed(self, app):
+        app._current_device_path = None
+        app._on_indicator(DEV, "battchg", 2)
+        app._on_indicator(DEV, "hd_capable", 1)
+        app._on_indicator(DEV, "hold_supported", 1)
+        assert app._state.phone.battery is None
+        app._on_connected(DEV, "Pixel 10 Pro")
+        assert app._state.phone.battery == 2
+        assert app._state.features.hd_voice and app._state.features.hold
+
+    def test_disconnect_clears_features(self, app):
+        app._on_indicator(DEV, "hd_capable", 1)
+        app._on_disconnected(DEV)
+        assert not app._state.features.known
+
+    def test_ag_features_bits(self, app):
+        app._on_indicator(DEV, "ag_features", 0x36f)
+        f = app._state.features
+        assert f.known and f.three_way and f.voice_recognition
+
+    def test_hold_waits_for_phone(self, app):
+        app._on_dial_requested("3305550101")
+        app._on_call_active()
+        app._on_hold_requested()
+        app._hfp.hold.assert_called_once_with(DEV)
+        assert not app._state.call.held            # not until the phone says so
+        app._on_indicator(DEV, "callheld", 2)
+        assert app._state.call.held
+        app._on_indicator(DEV, "callheld", 0)
+        assert not app._state.call.held
+
+    def test_hold_ignored_when_not_active(self, app):
+        app._on_hold_requested()
+        app._hfp.hold.assert_not_called()
+
+    def test_extension_wait_mode_sent_on_request(self, app, qapp):
+        app._on_dial_requested("330-555-0101 ext 42")
+        app._hfp.dial.assert_called_once_with("+13305550101", DEV)
+        assert app._state.call.extension == "42"
+        app._on_call_active()
+        app._send_extension()
+        assert app._state.call.extension == ""
+        QTest.qWait(600)
+        assert [c.args[0] for c in app._hfp.dtmf.call_args_list] == ["4", "2"]
+        assert app._state.call.dtmf == "42"
+
+    def test_extension_pause_mode_sent_automatically(self, app, qapp):
+        app._on_dial_requested("330-555-0101,7")
+        app._on_call_active()
+        QTest.qWait(2600)
+        assert [c.args[0] for c in app._hfp.dtmf.call_args_list] == ["7"]
+
+    def test_last_dialled_published(self, app):
+        app._on_dial_requested("330-555-0101")
+        assert app._state.last_dialled == "+13305550101"
+
+    def test_reconnect_when_connected_drops_then_reconnects(self, app, monkeypatch):
+        disc = MagicMock()
+        monkeypatch.setattr(app, "_on_disconnect_requested", disc)
+        app._on_reconnect_requested()
+        disc.assert_called_once()
+        assert app._reconnect_once == DEV
+
+    def test_ui_options_persist(self, app, tmp_path, monkeypatch):
+        import core.config as cfgmod
+        monkeypatch.setattr(cfgmod, "CONFIG_DIR", tmp_path)
+        monkeypatch.setattr(cfgmod, "CONFIG_FILE", tmp_path / "config.toml")
+        app._on_ui_option_changed("start_page", "dialer")
+        app._on_ui_option_changed("compact_on_call", True)
+        text = (tmp_path / "config.toml").read_text()
+        assert 'start_page = "dialer"' in text and "compact_on_call = true" in text

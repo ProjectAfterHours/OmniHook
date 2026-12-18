@@ -47,51 +47,130 @@ def tray_pixmap(state: str, missed: int = 0, muted: bool = False, size: int = 64
 
 
 class ShellTray(TrayIcon):
+    """Tray for the new interface. Every action is enabled only when it applies
+    to the current state; nothing destructive acts on an unclear target."""
+
     def __init__(self, parent=None):
+        self._state = None
+        self._win = None
         super().__init__(parent)
         self._tray.setToolTip("HandsFree")
-        self._state = None
         self._refresh_icon()
 
     def bind_state(self, state):
         self._state = state
-        state.changed.connect(lambda name: name in ("call", "connection", "missed_calls")
+        state.changed.connect(lambda name: name in ("call", "connection", "missed_calls",
+                                                    "device_name", "phone", "last_dialled",
+                                                    "devices", "muted")
                               and self._sync())
+        self._sync()
+
+    def bind_shell(self, window):
+        """Route window-level actions (compact, redial, decline, reconnect) to the shell."""
+        self._win = window
+        self._act_compact.triggered.connect(lambda: window.command("compact"))
+        self._act_redial.triggered.connect(lambda: window.command("redial"))
+        self._act_decline.triggered.connect(lambda: window.command("decline"))
+        self._act_reconnect.triggered.connect(lambda: window.command("reconnect"))
+        self._act_status.triggered.connect(lambda: (window.show_full(), window.navigate("device")))
+        self._act_open_call.triggered.connect(lambda: window.present_call(force=True))
+        self._act_mute_mic.triggered.connect(lambda: window.command("mute", not self._state.muted))
+        self._act_show.triggered.disconnect()
+        self._act_show.triggered.connect(window.show_full)
+        self._sync()
 
     def _sync(self):
+        if self._state is None:
+            return
         self._missed_calls = self._state.missed_calls
         self._update_menu_state()
         self._refresh_icon()
 
-    def _update_menu_state(self):
-        super()._update_menu_state()
-        st = self._state
-        if st is None:
-            return
-        ringing = st.call.phase == CallPhase.INCOMING
-        self._act_answer.setVisible(ringing)
-        self._act_hangup.setText("Decline" if ringing else "Hang up")
-        self._act_hangup.setVisible(st.in_call)
-
     def _build_menu(self):
-        menu = super()._build_menu()
-        menu.setStyleSheet("")            # use the application theme
-        for act in menu.actions():
-            if act.menu():
-                act.menu().setStyleSheet("")
-        self._act_unmute.setText("Ring again for incoming calls")
-        self._act_mute_toggle.setText("Silence incoming calls")
-        self._act_show.setText("Show HandsFree")
+        from PyQt6.QtWidgets import QMenu
+        menu = QMenu()
+        self._act_status = menu.addAction("Not connected")
+        self._act_status.setToolTip("Show phone details")
+        menu.addSeparator()
+        self._act_show = menu.addAction("Open HandsFree")
+        self._act_show.triggered.connect(self.action_show_window)
+        self._act_compact = menu.addAction("Open compact dialer")
+        menu.addSeparator()
+        # calls
+        self._act_answer = menu.addAction("Answer")
+        self._act_answer.triggered.connect(self.action_answer)
+        self._act_decline = menu.addAction("Decline")
+        self._act_open_call = menu.addAction("Show call")
+        self._act_mute_mic = menu.addAction("Mute microphone")
+        self._act_hangup = menu.addAction("End call")
+        self._act_hangup.triggered.connect(self.action_hangup)
+        self._act_redial = menu.addAction("Redial")
+        menu.addSeparator()
+        # phone
+        self._act_reconnect = menu.addAction("Reconnect phone")
+        self._act_connect = self._act_reconnect          # base class bookkeeping
+        self._act_disconnect = menu.addAction("Disconnect")
+        self._act_disconnect.triggered.connect(self.action_disconnect)
+        self._act_sync = menu.addAction("Sync contacts")
+        self._act_sync.triggered.connect(self.action_sync_contacts)
+        menu.addSeparator()
+        self._act_unmute = menu.addAction("Ring again for incoming calls")
+        self._act_unmute.triggered.connect(self._unmute)
+        self._act_unmute.setVisible(False)
+        self._act_mute_toggle = menu.addAction("Silence incoming calls")
+        sub = QMenu("Silence incoming calls", menu)
+        for text, minutes in (("15 minutes", 15), ("30 minutes", 30), ("1 hour", 60),
+                              ("2 hours", 120), ("4 hours", 240)):
+            sub.addAction(text).triggered.connect(lambda _=False, m=minutes: self._mute_for(m))
+        sub.addSeparator()
+        sub.addAction("Until I turn it back on").triggered.connect(self._mute_indefinitely)
+        self._act_mute_toggle.setMenu(sub)
+        menu.addSeparator()
+        menu.addAction("Quit HandsFree").triggered.connect(self.action_quit)
         return menu
+
+    def _update_menu_state(self):
+        st = self._state
+        if st is None or not hasattr(self, "_act_redial"):
+            return
+        from core.state import Connection
+        from ui.shell.components.controls import status_summary
+        _role, text, tip = status_summary(st)
+        if st.connected and st.phone.battery is not None:
+            text = f"{text} · battery {st.phone.battery_percent}%"
+        self._act_status.setText(text if st.connected else f"Phone: {text}")
+        self._tray.setToolTip(f"HandsFree — {tip}")
+        ringing = st.call.phase == CallPhase.INCOMING
+        active = st.in_call and not ringing
+        who = st.call.name or st.call.number
+        self._act_answer.setVisible(ringing)
+        self._act_decline.setVisible(ringing)
+        self._act_answer.setText(f"Answer {who}" if who else "Answer")
+        self._act_hangup.setVisible(active)
+        self._act_hangup.setText(f"End call with {who}" if who else "End call")
+        self._act_open_call.setVisible(active)
+        self._act_mute_mic.setVisible(active)
+        self._act_mute_mic.setText("Unmute microphone" if st.muted else "Mute microphone")
+        number = self._win.redial_number() if self._win else st.last_dialled
+        self._act_redial.setText(f"Redial {number}" if number else "Redial")
+        self._act_redial.setEnabled(bool(number) and st.connected and not st.in_call)
+        self._act_reconnect.setText("Reconnect phone" if st.connected else "Connect phone")
+        self._act_reconnect.setEnabled(bool(st.devices) and not st.in_call
+                                       and st.connection not in (Connection.CONNECTING, Connection.BT_OFF))
+        self._act_disconnect.setEnabled(st.connected and not st.in_call)
+        self._act_sync.setEnabled(st.connected and not st.sync.running)
 
     def _refresh_icon(self):
         if not hasattr(self, "_tray"):
             return
-        if getattr(self, "_in_call", False):
-            st = "call"
+        st = self._state
+        if st is not None:
+            state = "call" if st.in_call else ("connected" if st.connected else "off")
+        elif getattr(self, "_in_call", False):
+            state = "call"
         elif getattr(self, "_connected_device", None):
-            st = "connected"
+            state = "connected"
         else:
-            st = "off"
-        self._tray.setIcon(QIcon(tray_pixmap(st, getattr(self, "_missed_calls", 0),
+            state = "off"
+        self._tray.setIcon(QIcon(tray_pixmap(state, getattr(self, "_missed_calls", 0),
                                              getattr(self, "_muted", False))))

@@ -76,6 +76,8 @@ class HandsFreeApp(QObject):
         self._active_codec = 1
         self._ring_number: str = ""
         self._last_dialled: str = ""
+        self._indicators: dict[str, dict[str, int]] = {}
+        self._reconnect_once: str = ""
         self._popup = None
         self._call_log_id: Optional[int] = None
         self._reconnect_timer: Optional[threading.Timer] = None
@@ -98,6 +100,9 @@ class HandsFreeApp(QObject):
         return self._popup_cls is not None
 
     def show_window(self):
+        if hasattr(self._window, "restore_presentation"):
+            self._window.restore_presentation()
+            return
         self._window.show()
         self._window.raise_()
         self._window.activateWindow()
@@ -110,7 +115,9 @@ class HandsFreeApp(QObject):
         self._start_bluetooth()
         self._start_voip_detector()
 
-        if show_window or (show_window is None and self._cfg.ui.show_main_window_on_start):
+        if self.uses_next_ui and show_window is not False:
+            self._window.start_presentation()
+        elif show_window or (show_window is None and self._cfg.ui.show_main_window_on_start):
             self._window.show()
 
         if not self._cfg.dial.region or self._cfg.dial.region_needs_confirmation:
@@ -149,6 +156,8 @@ class HandsFreeApp(QObject):
         self._tray = TrayIcon()
         if hasattr(self._tray, "bind_state"):
             self._tray.bind_state(self._state)
+        if hasattr(self._tray, "bind_shell"):
+            self._tray.bind_shell(self._window)
         if hasattr(self._window, "answer_requested"):
             self._window.quit_requested.connect(self._on_quit)
             self._window.answer_requested.connect(self._on_answer)
@@ -156,6 +165,9 @@ class HandsFreeApp(QObject):
             self._window.region_changed.connect(self._on_region_changed)
             self._window.echo_cancel_changed.connect(self._on_echo_cancel_changed)
             self._window.ui_option_changed.connect(self._on_ui_option_changed)
+            self._window.hold_requested.connect(self._on_hold_requested)
+            self._window.send_extension_requested.connect(self._send_extension)
+            self._window.reconnect_requested.connect(self._on_reconnect_requested)
 
         # Window signals → app
         self._window.dial_requested.connect(self._on_dial_requested)
@@ -386,6 +398,7 @@ class HandsFreeApp(QObject):
         self._state.set("device_path", device_path)
         self._state.set("device_name", device_name)
         self._state.set("connection", Connection.CONNECTED)
+        self._replay_indicators(device_path)
         self._tray.set_connected(device_name)
         self._window.on_connected(device_name)
         self._tray.show_notification("HandsFree", f"Connected to {device_name}")
@@ -409,9 +422,17 @@ class HandsFreeApp(QObject):
             from core.state import Connection, PhoneStatus
             self._state.set("connection", Connection.DISCONNECTED)
             self._state.set("phone", PhoneStatus())
+            from core.state import PhoneFeatures
+            self._state.set("features", PhoneFeatures())
+            self._indicators.pop(device_path, None)
             self._tray.set_disconnected()
             self._window.on_disconnected()
-            if self._manual_disconnect:
+            if self._reconnect_once == device_path:
+                self._reconnect_once = ""
+                logger.info("Reconnecting to %s", name)
+                from PyQt6.QtCore import QTimer
+                QTimer.singleShot(1500, lambda p=device_path: self._on_connect_device_requested(p))
+            elif self._manual_disconnect:
                 logger.info("Disconnected from %s (manual — auto-reconnect suppressed)", name)
             else:
                 logger.info("Disconnected from %s — auto-reconnecting in 3s", name)
@@ -504,6 +525,10 @@ class HandsFreeApp(QObject):
                            direction=prev.direction or "incoming",
                            started_at=time.monotonic())
         self._start_link_poll()
+        if self._state.call.extension and self._state.call.extension_mode == "pause":
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(max(1, getattr(self, "_extension_pause", 2)) * 1000,
+                              self._send_extension)
         if self._popup is not None and self._popup_cls is not None:
             # New UI: the incoming prompt (notification) goes once answered anywhere
             self._popup.close()
@@ -723,14 +748,69 @@ class HandsFreeApp(QObject):
 
     @pyqtSlot(str, str, int)
     def _on_indicator(self, device_path: str, name: str, value: int):
-        if device_path != self._current_device_path:
-            return
+        # The handshake reports these before the phone counts as connected:
+        # remember them per device and apply when it does.
+        self._indicators.setdefault(device_path, {})[name] = int(value)
+        if device_path == self._current_device_path:
+            self._apply_indicator(name, int(value))
+
+    def _apply_indicator(self, name: str, value: int):
+        from core.state import CallPhase, PhoneFeatures
+        st = self._state
         field = {"battchg": "battery", "signal": "signal",
                  "service": "service", "roam": "roaming"}.get(name)
-        if not field:
+        if field:
+            val = bool(value) if field in ("service", "roaming") else value
+            st.update("phone", **{field: val})
+        elif name == "callheld":
+            if st.call.phase in (CallPhase.ACTIVE, CallPhase.DIALING):
+                st.update("call", held=value > 0)
+        elif name == "ag_features":
+            st.set("features", PhoneFeatures(
+                known=True, hd_voice=st.features.hd_voice, hold=st.features.hold,
+                three_way=bool(value & 1), voice_recognition=bool(value & 4)))
+        elif name == "hd_capable":
+            st.update("features", known=True, hd_voice=bool(value))
+        elif name == "hold_supported":
+            st.update("features", known=True, hold=bool(value))
+
+    def _replay_indicators(self, device_path: str):
+        for name, value in self._indicators.get(device_path, {}).items():
+            self._apply_indicator(name, value)
+
+    @pyqtSlot()
+    def _on_hold_requested(self):
+        """Hold the call, or resume it (AT+CHLD=2 toggles)."""
+        if not (self._hfp and self._state.call.phase == __import__(
+                "core.state", fromlist=["CallPhase"]).CallPhase.ACTIVE):
             return
-        val = bool(value) if field in ("service", "roaming") else int(value)
-        self._state.update("phone", **{field: val})
+        logger.info("%s call", "Resuming" if self._state.call.held else "Holding")
+        self._hfp.hold(self._current_device_path)   # state follows the phone's callheld
+
+    @pyqtSlot()
+    def _send_extension(self):
+        """Send the dialled extension as keypad tones, one every 400 ms."""
+        ext = self._state.call.extension
+        if not ext or not self._state.in_call:
+            return
+        self._state.update("call", extension="")
+        from PyQt6.QtCore import QTimer
+        logger.info("Sending extension (%d digits)", len(ext))
+        for i, d in enumerate(ext):
+            QTimer.singleShot(400 * i, lambda d=d: self._on_dtmf_requested(d))
+
+    @pyqtSlot()
+    def _on_reconnect_requested(self):
+        """Connect the current (or last) phone; if connected, drop and reconnect."""
+        path = self._current_device_path
+        if path:
+            self._reconnect_once = path
+            self._on_disconnect_requested()
+            return
+        devs = self._state.devices
+        if devs:
+            live = [d for d in devs if not d.get("offline")]
+            self._on_connect_device_requested((live or devs)[0]["path"])
 
     @pyqtSlot(bool)
     def _on_bt_powered_state(self, on: bool):
@@ -765,6 +845,11 @@ class HandsFreeApp(QObject):
             return
         elif key == "shell":
             self._cfg.ui.shell = str(value)
+        elif key in ("start_page", "start_mode"):
+            setattr(self._cfg.ui, key, str(value))
+        elif key in ("close_to_tray", "compact_on_call", "compact_on_top"):
+            value = bool(value)
+            setattr(self._cfg.ui, key, value)
         else:
             return
         set_config_value("ui", key, value)
@@ -869,8 +954,11 @@ class HandsFreeApp(QObject):
             )
             return
 
+        from core.dialing import prepare_dial
+        plan = prepare_dial(number, self._cfg.dial.region)
         number = self._format_dial_number(number)
         self._last_dialled = number
+        self._state.set("last_dialled", number)
         self._ring_number = number   # so _on_call_active has the right number
         logger.info("Dialing: %s", number)
         self._hfp.dial(number, self._current_device_path)
@@ -889,7 +977,9 @@ class HandsFreeApp(QObject):
         self._state.set("call", CallInfo(
             phase=CallPhase.DIALING, number=number, direction="outgoing",
             name=contact.effective_name if contact else "",
-            contact_id=contact.id if contact else None))
+            contact_id=contact.id if contact else None,
+            extension=plan.extension, extension_mode=plan.extension_mode))
+        self._extension_pause = plan.pause_seconds
         self._state.calls_changed.emit()
 
         # Show in-call screen immediately so user sees End Call + volume controls
@@ -1076,6 +1166,9 @@ class HandsFreeApp(QObject):
             logger.error("Disconnect failed: %s", e)
 
     def _toggle_window(self):
+        if hasattr(self._window, "toggle_presentation"):
+            self._window.toggle_presentation()
+            return
         if self._window.isVisible():
             self._window.hide()
         else:

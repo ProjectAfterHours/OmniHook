@@ -87,3 +87,15 @@ def matches(contact: Contact, query: str, region: Optional[str]) -> bool:
         if e164 and e164 == dialing.to_e164(contact.phone_number or "", region):
             return True
     return False
+
+
+def last_synced(contacts) -> "Optional[float]":
+    """Wall-clock time of the most recent phone sync recorded on contacts."""
+    from core.services.history import parse_utc
+    best = None
+    for c in contacts:
+        if c.last_synced and not (c.phone_uid or "").startswith("__manual_"):
+            d = parse_utc(c.last_synced)
+            if d and (best is None or d.timestamp() > best):
+                best = d.timestamp()
+    return best

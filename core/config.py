@@ -78,6 +78,12 @@ class UIConfig:
     theme: str = "VS Code Dark"       # legacy (classic UI)
     theme_mode: str = ""              # system | light | dark (new UI); "" = derive from theme
     shell: str = "classic"            # classic | next
+    # New interface only
+    start_page: str = "recents"       # recents | contacts | favorites | dialer | last
+    start_mode: str = "full"          # full | compact | tray
+    close_to_tray: bool = True        # closing the window keeps HandsFree running
+    compact_on_call: bool = False     # switch to the compact window during calls
+    compact_on_top: bool = False      # keep the compact window above others (X11 only)
 
 
 @dataclass
@@ -154,6 +160,11 @@ class Config:
         self.ui.theme = ui.get("theme", self.ui.theme)
         self.ui.theme_mode = str(ui.get("theme_mode", self.ui.theme_mode) or "")
         self.ui.shell = str(ui.get("shell", self.ui.shell) or "classic")
+        self.ui.start_page = str(ui.get("start_page", self.ui.start_page) or "recents")
+        self.ui.start_mode = str(ui.get("start_mode", self.ui.start_mode) or "full")
+        for key in ("close_to_tray", "compact_on_call", "compact_on_top"):
+            if isinstance(ui.get(key), bool):
+                setattr(self.ui, key, ui[key])
 
     def _write_defaults(self):
         """Write a commented default config file for the user to edit."""

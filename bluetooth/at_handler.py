@@ -155,6 +155,11 @@ def cmd_ccwa_enable() -> str:
     return "AT+CCWA=1"
 
 
+def cmd_chld(mode: str) -> str:
+    """AT+CHLD=<mode>: 2 = hold the active call / resume the held one."""
+    return f"AT+CHLD={mode}"
+
+
 def cmd_answer() -> str:
     return "ATA"
 

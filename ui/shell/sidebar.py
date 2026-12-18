@@ -71,11 +71,16 @@ class NavButton(QPushButton):
 
 class DeviceCard(QFrame):
     connect_clicked = pyqtSignal()
+    details_clicked = pyqtSignal()
 
     def __init__(self, state: AppState, parent=None):
         super().__init__(parent)
         self.state = state
         self.setObjectName("DeviceCard")
+        self.setProperty("clickable", True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setAccessibleName("Phone details")
         v = QVBoxLayout(self)
         v.setContentsMargins(14, 12, 14, 12)
         v.setSpacing(4)
@@ -86,16 +91,13 @@ class DeviceCard(QFrame):
         self.name.setMinimumWidth(10)
         top.addWidget(self.dot)
         top.addWidget(self.name, 1)
-        v.addLayout(top)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.status = label("", "caption")
-        row.addWidget(self.status, 1)
         self.signal = SignalBars()
         self.battery = BatteryGlyph()
-        row.addWidget(self.signal)
-        row.addWidget(self.battery)
-        v.addLayout(row)
+        top.addWidget(self.signal)
+        top.addWidget(self.battery)
+        v.addLayout(top)
+        self.status = label("", "caption")
+        v.addWidget(self.status)
         self.btn = QPushButton("Connect")
         self.btn.setProperty("kind", "primary")
         self.btn.clicked.connect(self.connect_clicked)
@@ -105,7 +107,8 @@ class DeviceCard(QFrame):
         self.refresh()
 
     def _on_state(self, name):
-        if name in ("connection", "device_name", "phone", "devices", "codec"):
+        if name in ("connection", "device_name", "phone", "devices", "codec", "features",
+                    "call", "audio_link"):
             self.refresh()
 
     def refresh(self):
@@ -113,7 +116,7 @@ class DeviceCard(QFrame):
         c = st.connection
         name = st.device_name or ("No phone" if not st.devices else st.devices[0].get("name", "Phone"))
         fm = self.name.fontMetrics()
-        self.name.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 150))
+        self.name.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 112))
         self.name.setToolTip(name)
         role, text = {
             Connection.CONNECTED: ("success", "Connected"),
@@ -121,14 +124,36 @@ class DeviceCard(QFrame):
             Connection.DISCONNECTED: ("text_muted", "Not connected"),
             Connection.BT_OFF: ("danger", "Bluetooth is off"),
         }[c]
-        if c == Connection.CONNECTED and st.codec == 2:
-            text = "Connected · HD voice"
+        if c == Connection.CONNECTED:
+            from ui.shell.components.controls import voice_quality
+            quality, _ = voice_quality(st)
+            if st.in_call:
+                text = "On call" + (f" · {quality}" if quality in ("HD voice", "Standard voice") else "")
+            elif st.features.hd_voice:
+                text = "Connected · HD capable"
         self.dot.set_role(role)
         self.status.setText(text)
         self.signal.set_level(st.phone.signal if c == Connection.CONNECTED else None)
         self.battery.set_level(st.phone.battery if c == Connection.CONNECTED else None)
         self.btn.setVisible(c == Connection.DISCONNECTED and bool(st.devices) and not self._compact)
-        self.setToolTip(f"{name} — {text}")
+        bits = [f"{name}: {text}"]
+        if c == Connection.CONNECTED and st.phone.battery is not None:
+            bits.append(f"Battery about {st.phone.battery_percent}%")
+        if c == Connection.CONNECTED and st.phone.signal is not None:
+            bits.append(f"Signal {st.phone.signal} of 5")
+        bits.append("Click for phone details")
+        self.setToolTip("\n".join(bits))
+
+    def mouseReleaseEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and not self.btn.underMouse():
+            self.details_clicked.emit()
+        super().mouseReleaseEvent(e)
+
+    def keyPressEvent(self, e):
+        if e.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Space):
+            self.details_clicked.emit()
+            return
+        super().keyPressEvent(e)
 
     def set_compact(self, compact: bool):
         self._compact = compact
@@ -195,6 +220,7 @@ class CallBar(QFrame):
 class Sidebar(QWidget):
     navigate = pyqtSignal(str)
     connect_clicked = pyqtSignal()
+    details_clicked = pyqtSignal()
     return_to_call = pyqtSignal()
 
     def __init__(self, state: AppState, parent=None):
@@ -207,6 +233,7 @@ class Sidebar(QWidget):
         v.setSpacing(4)
         self.card = DeviceCard(state)
         self.card.connect_clicked.connect(self.connect_clicked)
+        self.card.details_clicked.connect(self.details_clicked)
         v.addWidget(self.card)
         v.addSpacing(8)
         self.callbar = CallBar(state)

@@ -87,6 +87,31 @@ PATHS: dict[str, str] = {
 }
 
 
+PATHS.update({
+    "pause": '<rect x="6.5" y="5" width="3.5" height="14" rx="1"/><rect x="14" y="5" width="3.5" height="14" rx="1"/>',
+    "play": '<path d="M8 5.5v13l10.5-6.5z"/>',
+    "expand": '<path d="M14.5 3.5h6v6M9.5 20.5h-6v-6M20.5 3.5l-7 7M3.5 20.5l7-7"/>',
+    "shrink": '<path d="M4.5 13.5h6v6M19.5 10.5h-6v-6M13.5 10.5l7-7M10.5 13.5l-7 7"/>',
+    "sparkle": ('<path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z"/>'
+                '<path d="M18.5 16v4M16.5 18h4"/>'),
+    "link-off": ('<path d="M9.5 14.5l5-5"/><path d="M11 6.5l1.6-1.6a4 4 0 0 1 5.7 5.7L16.7 12.2"/>'
+                 '<path d="M13 17.5l-1.6 1.6a4 4 0 0 1-5.7-5.7l1.6-1.6"/><path d="M3.5 3.5l17 17"/>'),
+    "redial": f'<path d="{_HANDSET}"/><path d="M14.5 3.5a6 6 0 0 1 6 6M14.5 7a2.5 2.5 0 0 1 2.5 2.5"/>',
+})
+
+
+def _dpr() -> float:
+    """Render icons at the screen's scale (at least 2×) so they stay crisp on HiDPI."""
+    try:
+        from PyQt6.QtGui import QGuiApplication
+        app = QGuiApplication.instance()
+        if app is not None:
+            return max(2.0, max((s.devicePixelRatio() for s in app.screens()), default=2.0))
+    except Exception:
+        pass
+    return 2.0
+
+
 def svg(name: str, color: str, stroke: float = 1.75) -> str:
     inner = PATHS[name].replace("currentColor", color)
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" '
@@ -94,8 +119,12 @@ def svg(name: str, color: str, stroke: float = 1.75) -> str:
             f'stroke-linejoin="round">{inner}</svg>')
 
 
-@lru_cache(maxsize=512)
-def pixmap(name: str, color: str, size: int = 20, dpr: float = 2.0) -> QPixmap:
+def pixmap(name: str, color: str, size: int = 20, dpr: float | None = None) -> QPixmap:
+    return _pixmap(name, color, size, dpr or _dpr())
+
+
+@lru_cache(maxsize=1024)
+def _pixmap(name: str, color: str, size: int, dpr: float) -> QPixmap:
     px = QPixmap(int(size * dpr), int(size * dpr))
     px.fill(Qt.GlobalColor.transparent)
     r = QSvgRenderer(QByteArray(svg(name, color).encode()))
@@ -107,9 +136,12 @@ def pixmap(name: str, color: str, size: int = 20, dpr: float = 2.0) -> QPixmap:
     return px
 
 
-def icon(name: str, color: str, size: int = 20, active_color: str | None = None) -> QIcon:
+def icon(name: str, color: str, size: int = 20, active_color: str | None = None,
+         disabled_color: str | None = None) -> QIcon:
     ic = QIcon()
     ic.addPixmap(pixmap(name, color, size), QIcon.Mode.Normal, QIcon.State.Off)
     if active_color:
         ic.addPixmap(pixmap(name, active_color, size), QIcon.Mode.Normal, QIcon.State.On)
+    if disabled_color:
+        ic.addPixmap(pixmap(name, disabled_color, size), QIcon.Mode.Disabled, QIcon.State.Off)
     return ic

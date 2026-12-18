@@ -1,18 +1,22 @@
-"""Active / incoming call surface shown inside the main window."""
+"""Active / incoming call surface shown inside the main window.
+
+Header (who, status, duration, voice quality) + keypad + shared CallControls.
+A side panel for intelligence features (Smart IVR, captions, Hold for Me…)
+appears only when the intelligence engine registers an available panel.
+"""
 from __future__ import annotations
 
-from PyQt6.QtCore import QPoint, QSize, Qt, QTimer
-from PyQt6.QtWidgets import (
-    QHBoxLayout, QLabel, QMenu, QPushButton, QSlider, QVBoxLayout, QWidget, QWidgetAction,
-)
+from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget, QFrame
 
-from core.services import audio_devices as ad
+from core import intelligence
 from core.services import history, people
 from core.state import CallPhase
-from ui.design import icons
+from ui.shell.components.call_controls import CallControls
+from ui.shell.components.controls import AudioSelector
 from ui.shell.context import ShellContext
 from ui.shell.keypad import Keypad
-from ui.shell.widgets import Avatar, label, palette, polish
+from ui.shell.widgets import Avatar, label, palette
 
 
 def codec_label(link: dict, codec: int) -> str:
@@ -24,33 +28,39 @@ def codec_label(link: dict, codec: int) -> str:
     return {2: "HD voice · mSBC", 1: "CVSD"}.get(codec, "")
 
 
-class _RoundAction(QWidget):
-    """Round button with a caption below (Mute, Keypad, Audio)."""
+class IntelPanelHost(QFrame):
+    """Tabs for registered in-call intelligence panels; hidden when there are none."""
 
-    def __init__(self, icon_name: str, text: str, checkable: bool = False,
-                 checked_icon: str | None = None, parent=None):
+    def __init__(self, ctx, parent=None):
         super().__init__(parent)
-        self.icon_name, self.checked_icon = icon_name, checked_icon or icon_name
+        self.ctx = ctx
+        self.setObjectName("IntelPanel")
+        self.setMinimumWidth(300)
+        self.setMaximumWidth(420)
         v = QVBoxLayout(self)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(6)
-        self.btn = QPushButton()
-        self.btn.setProperty("kind", "toggle")
-        self.btn.setCheckable(checkable)
-        self.btn.setIconSize(QSize(24, 24))
-        self.btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.btn.setAccessibleName(text)
-        self.btn.toggled.connect(lambda _: self.retheme(palette()))
-        v.addWidget(self.btn, 0, Qt.AlignmentFlag.AlignHCenter)
-        self.caption = label(text, "caption")
-        self.caption.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(self.caption)
-        self.retheme(palette())
+        v.setContentsMargins(12, 16, 12, 12)
+        self.tabs = QTabWidget()
+        self.tabs.setDocumentMode(True)
+        v.addWidget(self.tabs)
+        self._keys: list[str] = []
+        intelligence.registry.changed.connect(self.rebuild)
+        self.rebuild()
 
-    def retheme(self, p):
-        on = self.btn.isCheckable() and self.btn.isChecked()
-        self.btn.setIcon(icons.icon(self.checked_icon if on else self.icon_name,
-                                    p.window if on else p.text, 24))
+    def rebuild(self):
+        panels = intelligence.registry.call_panels()
+        keys = [p.key for p in panels]
+        if keys != self._keys:
+            self._keys = keys
+            while self.tabs.count():
+                w = self.tabs.widget(0)
+                self.tabs.removeTab(0)
+                w.deleteLater()
+            for p in panels:
+                try:
+                    self.tabs.addTab(p.factory(self.ctx), p.title)
+                except Exception:
+                    pass
+        self.setVisible(self.tabs.count() > 0)
 
 
 class CallView(QWidget):
@@ -58,10 +68,17 @@ class CallView(QWidget):
         super().__init__(parent)
         self.ctx = ctx
         self.setObjectName("CallView")
-        v = QVBoxLayout(self)
-        v.setContentsMargins(32, 28, 32, 32)
-        v.setSpacing(0)
+        outer = QHBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        main = QWidget()
+        outer.addWidget(main, 1)
+        self.intel = IntelPanelHost(ctx)
+        outer.addWidget(self.intel)
 
+        v = QVBoxLayout(main)
+        v.setContentsMargins(32, 24, 32, 28)
+        v.setSpacing(0)
         self._status = label("", "muted")
         self._status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         v.addWidget(self._status)
@@ -87,7 +104,6 @@ class CallView(QWidget):
         v.addWidget(self._codec, 0, Qt.AlignmentFlag.AlignHCenter)
         v.addStretch(1)
 
-        # keypad (hidden until toggled)
         self._dtmf = label("", "heading")
         self._dtmf.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._dtmf.setFixedHeight(34)
@@ -102,78 +118,28 @@ class CallView(QWidget):
         self._keypad_box.setVisible(False)
         v.addWidget(self._keypad_box)
 
-        # in-call actions
-        self._actions = QWidget()
-        ah = QHBoxLayout(self._actions)
-        ah.setContentsMargins(0, 0, 0, 0)
-        ah.setSpacing(28)
-        ah.addStretch(1)
-        self.mute = _RoundAction("mic", "Mute", checkable=True, checked_icon="mic-off")
-        self.mute.btn.setToolTip("Mute microphone (M)")
-        self.mute.btn.toggled.connect(lambda on: ctx.command("mute", on))
-        self.keys = _RoundAction("keypad", "Keypad", checkable=True)
-        self.keys.btn.setToolTip("Show keypad (K)")
-        self.keys.btn.toggled.connect(self._toggle_keypad)
-        self.audio = _RoundAction("speaker", "Audio")
-        self.audio.btn.setToolTip("Speaker, microphone and volume")
-        self.audio.btn.clicked.connect(self._audio_menu)
-        for w in (self.mute, self.keys, self.audio):
-            ah.addWidget(w)
-        ah.addStretch(1)
-        v.addWidget(self._actions)
-        v.addSpacing(22)
-
-        # end / answer / decline
-        bottom = QHBoxLayout()
-        bottom.setSpacing(64)
-        bottom.addStretch(1)
-        self._decline = self._round("phone-end", "danger", "Decline (Esc)")
-        self._decline.clicked.connect(lambda: ctx.command("decline"))
-        self._answer = self._round("phone-filled", "success", "Answer (Enter)")
-        self._answer.clicked.connect(lambda: ctx.command("answer"))
-        self._end = self._round("phone-end", "danger", "End call (Ctrl+E)")
-        self._end.clicked.connect(lambda: ctx.command("hangup"))
-        self._decline_box = self._captioned(self._decline, "Decline")
-        self._answer_box = self._captioned(self._answer, "Answer")
-        for b in (self._decline_box, self._end, self._answer_box):
-            bottom.addWidget(b)
-        bottom.addStretch(1)
-        v.addLayout(bottom)
+        self.controls = CallControls(ctx)
+        self.controls.keypad_toggled.connect(self._toggle_keypad)
+        v.addWidget(self.controls)
+        v.addSpacing(18)
+        self.audio_row = AudioSelector(ctx)
+        v.addWidget(self.audio_row)
         v.addStretch(1)
+
+        # Names kept for the window and tests
+        self.mute, self.keys = self.controls.mute, self.controls.keys
+        self._end, self._answer, self._decline = (self.controls.end, self.controls.answer,
+                                                  self.controls.decline)
+        self._answer_box, self._decline_box = self.controls.answer_box, self.controls.decline_box
 
         self._tick = QTimer(self, interval=500)
         self._tick.timeout.connect(self._update_timer)
         ctx.state.changed.connect(self._on_state)
         self._on_state("call")
 
-    @staticmethod
-    def _captioned(btn: QPushButton, text: str) -> QWidget:
-        w = QWidget()
-        v = QVBoxLayout(w)
-        v.setContentsMargins(0, 0, 0, 0)
-        v.setSpacing(8)
-        v.addWidget(btn, 0, Qt.AlignmentFlag.AlignHCenter)
-        cap = label(text, "caption")
-        cap.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(cap)
-        return w
-
-    def _round(self, icon_name: str, tone: str, tip: str) -> QPushButton:
-        b = QPushButton()
-        b.setProperty("kind", "call")
-        b.setProperty("tone", tone)
-        b.setToolTip(tip)
-        b.setAccessibleName(tip.split(" (")[0])
-        b.setIconSize(QSize(26, 26))
-        b.setCursor(Qt.CursorShape.PointingHandCursor)
-        b._icon_name = icon_name
-        return b
-
     def retheme(self, p):
-        for b in (self._decline, self._answer, self._end):
-            b.setIcon(icons.icon(b._icon_name, p.on_solid, 26))
+        pass
 
-    # ── state ──
     def _on_state(self, name: str):
         st = self.ctx.state
         if name == "call":
@@ -185,61 +151,40 @@ class CallView(QWidget):
             self._name.setText(shown_name)
             self._number.setText(self.ctx.fmt(c.number) if c.name else "")
             self._number.setVisible(bool(c.name))
-            incoming = c.phase == CallPhase.INCOMING
-            self._answer_box.setVisible(incoming)
-            self._decline_box.setVisible(incoming)
-            self._end.setVisible(not incoming)
-            self._actions.setVisible(not incoming)
-            self._status.setText({CallPhase.INCOMING: "Incoming call",
-                                  CallPhase.DIALING: "Calling…",
-                                  CallPhase.ACTIVE: "On call"}.get(c.phase, ""))
+            self.audio_row.setVisible(c.phase != CallPhase.INCOMING)
+            self._status.setText("On hold" if c.held else {
+                CallPhase.INCOMING: "Incoming call", CallPhase.DIALING: "Calling…",
+                CallPhase.ACTIVE: "On call"}.get(c.phase, "Call ended"))
             self._dtmf.setText(c.dtmf)
             if c.phase == CallPhase.IDLE:
                 self._tick.stop()
-                self.keys.btn.setChecked(False)
-                self.mute.btn.blockSignals(True)
-                self.mute.btn.setChecked(False)
-                self.mute.btn.blockSignals(False)
-                self.mute.retheme(palette())
             else:
                 self._tick.start()
             self._update_timer()
             self._update_codec()
         elif name in ("audio_link", "codec"):
             self._update_codec()
-        elif name == "muted":
-            self.mute.btn.blockSignals(True)
-            self.mute.btn.setChecked(st.muted)
-            self.mute.btn.blockSignals(False)
-            self.mute.retheme(palette())
-            self.mute.caption.setText("Unmute" if st.muted else "Mute")
 
     def _update_timer(self):
         c = self.ctx.state.call
-        if c.phase == CallPhase.ACTIVE:
-            self._timer_lbl.setText(history.format_timer(c.duration()))
-        elif c.phase == CallPhase.DIALING:
-            self._timer_lbl.setText("")
-        else:
-            self._timer_lbl.setText("")
+        self._timer_lbl.setText(history.format_timer(c.duration()) if c.phase == CallPhase.ACTIVE else "")
 
     def _update_codec(self):
         st = self.ctx.state
         text = codec_label(st.audio_link, st.codec) if st.call.phase == CallPhase.ACTIVE else ""
         self._codec.setText(text)
+        self._codec.setToolTip("Voice codec and sample rate negotiated for this call")
         self._codec.setVisible(bool(text))
 
-    # ── actions ──
     def _toggle_keypad(self, on: bool):
         self._keypad_box.setVisible(on)
         self._avatar.setVisible(not on)
-        self.keys.caption.setText("Hide keypad" if on else "Keypad")
 
     def toggle_keypad(self):
-        self.keys.btn.toggle()
+        self.controls.toggle_keypad()
 
     def toggle_mute(self):
-        self.mute.btn.toggle()
+        self.controls.toggle_mute()
 
     def send_digit(self, d: str):
         if self.ctx.state.call.phase in (CallPhase.ACTIVE, CallPhase.DIALING):
@@ -247,38 +192,3 @@ class CallView(QWidget):
             self.keypad.flash(d)
             if not self.keys.btn.isChecked():
                 self.keys.btn.setChecked(True)
-
-    def _audio_menu(self):
-        st = self.ctx.state
-        m = QMenu(self)
-        out_menu = m.addMenu("Speaker")
-        for d in ad.list_outputs():
-            a = out_menu.addAction(d.description)
-            a.setCheckable(True)
-            a.setChecked(d.name == st.audio.output)
-            a.triggered.connect(lambda _=False, n=d.name: self.ctx.command("audio_output", n))
-        in_menu = m.addMenu("Microphone")
-        for d in ad.list_inputs():
-            a = in_menu.addAction(d.description)
-            a.setCheckable(True)
-            a.setChecked(d.name == st.audio.input)
-            a.triggered.connect(lambda _=False, n=d.name: self.ctx.command("audio_input", n))
-        m.addSeparator()
-        holder = QWidget()
-        h = QHBoxLayout(holder)
-        h.setContentsMargins(12, 6, 12, 6)
-        ic = QLabel()
-        ic.setPixmap(icons.pixmap("speaker", palette().text_muted, 18))
-        h.addWidget(ic)
-        s = QSlider(Qt.Orientation.Horizontal)
-        s.setRange(0, 100)
-        s.setValue(st.audio.volume)
-        s.setMinimumWidth(180)
-        s.setAccessibleName("Call volume")
-        s.valueChanged.connect(lambda val: self.ctx.command("volume", val))
-        h.addWidget(s)
-        wa = QWidgetAction(m)
-        wa.setDefaultWidget(holder)
-        m.addAction(wa)
-        top_left = self.audio.btn.mapToGlobal(self.audio.btn.rect().topLeft())
-        m.exec(top_left - QPoint(0, m.sizeHint().height() + 6))
