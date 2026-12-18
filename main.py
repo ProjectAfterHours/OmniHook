@@ -33,6 +33,9 @@ def parse_args():
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     parser.add_argument("--minimised", "--minimized", action="store_true",
                         help="Start in the background (tray) without showing the window")
+    parser.add_argument("--ivr-learning", action="store_true",
+                        help="Developer: save a review record of each phone-menu call "
+                             "(~/.config/handsfree/ivr-review; see scripts/ivr_review.py)")
     parser.add_argument("--ui", choices=["classic", "next"], default=None,
                         help="Interface to use (default: [ui] shell in config.toml)")
     parser.add_argument(
@@ -186,6 +189,8 @@ def main():
 
     if args.ui:
         os.environ["HANDSFREE_UI"] = args.ui
+    if args.ivr_learning:
+        os.environ["HANDSFREE_IVR_LEARNING"] = "1"
 
     from core.app import HandsFreeApp
     app = HandsFreeApp(qt_app)

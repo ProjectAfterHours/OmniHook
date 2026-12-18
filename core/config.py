@@ -93,6 +93,9 @@ class IntelligenceConfig:
     ivr_assist: bool = False          # Smart IVR: read phone menus during calls
     save_transcripts: bool = False    # keep what was heard in the log (off = nothing kept)
     learn_menus: bool = True          # remember phone menus per number (SQLite, local)
+    # Developer only, not in the UI: save a review record of every phone-menu
+    # call to ~/.config/handsfree/ivr-review (also: main.py --ivr-learning).
+    dev_learning: bool = False
 
 
 @dataclass
@@ -177,7 +180,7 @@ class Config:
                 setattr(self.ui, key, ui[key])
 
         intel = data.get("intelligence", {})
-        for key in ("voice_dial", "ivr_assist", "save_transcripts", "learn_menus"):
+        for key in ("voice_dial", "ivr_assist", "save_transcripts", "learn_menus", "dev_learning"):
             if isinstance(intel.get(key), bool):
                 setattr(self.intelligence, key, intel[key])
 

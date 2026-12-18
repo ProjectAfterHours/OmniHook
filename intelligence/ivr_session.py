@@ -36,9 +36,15 @@ class IvrSession(QObject):
     _partial = pyqtSignal(str)
 
     def __init__(self, recognizer_factory: Callable, number: str, rate: int,
-                 store=None, learn: bool = True, keep_transcripts: bool = False, parent=None):
+                 store=None, learn: bool = True, keep_transcripts: bool = False,
+                 review_dir=None, parent=None):
         super().__init__(parent)
         self.number, self.rate = number, rate
+        # Learning mode: a timeline of what was heard, what was read from it and
+        # which keys were pressed, written to review_dir when the call ends.
+        self.review_dir = review_dir
+        self.review: list[dict] = []
+        self._wall_start = time.time()
         self.store, self.learn, self.keep = store, learn, keep_transcripts
         self.path = ""
         self.options: dict[str, OptionView] = {}
@@ -66,6 +72,32 @@ class IvrSession(QObject):
         self.tap.enabled = False
         self._worker.stop()
         self.tap.clear()
+        if self.review_dir is not None and self.caption:
+            self.review.append({"t": self._t(), "last_caption": self.caption})
+        self._write_review()
+
+    def _t(self) -> float:
+        return round(time.monotonic() - self.started, 1)
+
+    def _write_review(self):
+        if self.review_dir is None or not self.review:
+            return
+        import json
+        from pathlib import Path
+        try:
+            d = Path(self.review_dir)
+            d.mkdir(parents=True, exist_ok=True)
+            stamp = time.strftime("%Y-%m-%d_%H%M%S", time.localtime(self._wall_start))
+            digits = "".join(c for c in self.number if c.isdigit()) or "unknown"
+            rec = {"version": 1, "number": self.number,
+                   "started": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(self._wall_start)),
+                   "metrics": self.metrics(), "events": self.review,
+                   "final_options": [[o.key, o.label, o.live] for o in self.sorted_options()]}
+            p = d / f"{stamp}_{digits}.json"
+            p.write_text(json.dumps(rec, indent=1))
+            logger.info("Learning mode: saved phone menu review (%d events)", len(self.review))
+        except Exception:
+            logger.exception("Couldn't save phone menu review")
 
     # worker thread
     def _feed(self, pcm: bytes):
@@ -98,6 +130,12 @@ class IvrSession(QObject):
         ctx = analyse(self._context(text))
         if len(ctx.options) > len(h.options):
             h.options = ctx.options
+        if self.review_dir is not None:
+            from intelligence.ivr import redact
+            self.review.append({"t": self._t(), "heard": redact(text),
+                                "read": [[o.key, o.label] for o in h.options],
+                                "prompt": h.prompt.what if h.prompt else None,
+                                "hold": h.on_hold, "wait_minutes": h.wait_minutes})
         self._recent.append(text)
         self.apply(h)
 
@@ -139,6 +177,11 @@ class IvrSession(QObject):
 
     def key_pressed(self, key: str):
         """The user pressed a key: if it picked a menu option, a new menu follows."""
+        if self.review_dir is not None:
+            o = self.options.get(key)
+            self.review.append({"t": self._t(), "pressed": key,
+                                "shown_as": o.label if o else None,
+                                "caption": self.caption})
         if key in self.options and not self.options[key].repeat:
             self._recent.clear()          # a new menu starts; don't mix in the old one
             self.path = f"{self.path}>{key}" if self.path else key

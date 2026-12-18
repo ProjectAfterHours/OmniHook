@@ -127,6 +127,17 @@ class IntelligenceEngine(QObject):
         self._set_tap = set_tap
         self._link_rate = link_rate
 
+    def learning_mode(self) -> bool:
+        """Developer learning mode (not in the UI): config dev_learning or --ivr-learning."""
+        import os
+        return bool(getattr(self.cfg.intelligence, "dev_learning", False)
+                    or os.environ.get("HANDSFREE_IVR_LEARNING") == "1")
+
+    @staticmethod
+    def review_dir():
+        from core.config import CONFIG_DIR
+        return CONFIG_DIR / "ivr-review"
+
     def _store(self):
         if self._ivr_store is None and self.cfg.intelligence.learn_menus:
             from core.config import CONFIG_DIR
@@ -176,7 +187,9 @@ class IntelligenceEngine(QObject):
         try:
             s = IvrSession(lambda r: self.provider.new(rate=r), number, rate, store=self._store(),
                            learn=self.cfg.intelligence.learn_menus,
-                           keep_transcripts=self.cfg.intelligence.save_transcripts, parent=self)
+                           keep_transcripts=self.cfg.intelligence.save_transcripts,
+                           review_dir=self.review_dir() if self.learning_mode() else None,
+                           parent=self)
         except Exception:
             logger.exception("Phone menu assistant couldn't start")
             return
@@ -184,7 +197,8 @@ class IntelligenceEngine(QObject):
         self._dtmf_seen = len(self.state.call.dtmf)
         s.start()
         self._set_tap(s.tap.offer)
-        logger.info("Phone menu assistant listening (%d Hz)", rate)
+        logger.info("Phone menu assistant listening (%d Hz)%s", rate,
+                    " — learning mode: saving a review record" if self.learning_mode() else "")
         registry.add_call_panel(CallPanel("ivr", "Phone menu", self._panel_factory,
                                           available=lambda: self.ivr is not None, icon="keypad"))
         self.session_changed.emit()

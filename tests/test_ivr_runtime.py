@@ -256,3 +256,63 @@ def test_session_reads_partials_live_and_across_phrases(qapp, tmp_path):
     s.key_pressed("3")
     assert not s._recent                                       # next menu starts fresh
     s.stop()
+
+
+def test_learning_mode_writes_review_and_script_reads_it(qapp, tmp_path):
+    import json, subprocess
+    from intelligence.ivr_session import IvrSession
+
+    class Rec:
+        def accept(self, p): return False
+        def partial(self): return ""
+        def final(self): return ""
+    rd = tmp_path / "review"
+    s = IvrSession(lambda r: Rec(), "+18004633339", 16000, review_dir=rd)
+    s._on_heard("three shipments status and delivery information for billing and payments")
+    s._on_heard("your account number is one two three four five six seven")
+    s._on_partial("five find a fedex location six get")
+    s.key_pressed("4")
+    s.stop()
+    files = list(rd.glob("*_18004633339.json"))
+    assert len(files) == 1
+    rec = json.loads(files[0].read_text())
+    heard = [e for e in rec["events"] if "heard" in e]
+    assert heard[0]["read"] == [["3", "shipments status and delivery information"],
+                                ["4", "billing and payments"]]
+    assert "one two three" not in json.dumps(rec)              # digit runs blanked
+    pressed = [e for e in rec["events"] if "pressed" in e][0]
+    assert pressed["pressed"] == "4" and pressed["shown_as"] == "billing and payments"
+    out = subprocess.run([sys.executable, "scripts/ivr_review.py", str(files[0])],
+                         capture_output=True, text=True, check=True).stdout
+    assert "PRESSED 4" in out and "billing and payments" in out
+
+
+def test_no_review_without_learning_mode(qapp, tmp_path):
+    from intelligence.ivr_session import IvrSession
+
+    class Rec:
+        def accept(self, p): return False
+        def partial(self): return ""
+        def final(self): return ""
+    s = IvrSession(lambda r: Rec(), "+18004633339", 16000)
+    s._on_heard("for billing press one")
+    s.stop()
+    assert s.review == [] and not (tmp_path / "review").exists()
+
+
+def test_learning_mode_is_developer_only(qapp, tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from core.config import Config
+    from core.state import AppState
+    from intelligence.engine import IntelligenceEngine
+    monkeypatch.delenv("HANDSFREE_IVR_LEARNING", raising=False)
+    cfg = Config()
+    eng = IntelligenceEngine(MagicMock(), AppState(), cfg, models_root=tmp_path)
+    assert not eng.learning_mode()
+    cfg.intelligence.save_transcripts = True                 # the old log option doesn't turn it on
+    assert not eng.learning_mode()
+    monkeypatch.setenv("HANDSFREE_IVR_LEARNING", "1")        # main.py --ivr-learning
+    assert eng.learning_mode()
+    monkeypatch.delenv("HANDSFREE_IVR_LEARNING")
+    cfg.intelligence.dev_learning = True                     # config.toml
+    assert eng.learning_mode()

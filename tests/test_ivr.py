@@ -141,3 +141,10 @@ def test_menu_choice_is_not_an_input_prompt():
     assert analyse("please say or enter the corresponding number").prompt is None
     assert analyse("enter the number of your selection").prompt is None
     assert analyse("please enter your account number followed by pound").prompt is not None
+
+
+def test_spoken_number_not_read_as_menu_keys():
+    t = ("three shipment status four billing and payments "
+         "your account number is one two three four five six seven")
+    assert {o.key: o.label for o in parse_menu(t)} == {"3": "shipment status",
+                                                       "4": "billing and payments"}

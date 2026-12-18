@@ -51,10 +51,6 @@ class IntelligenceCard(Card):
         self.body.addWidget(hline())
         self.learn = self._switch("Remember phone menus", opts.learn_menus, "learn_menus",
                                   "Keeps the menu choices for each number you call, on this computer")
-        self.body.addWidget(hline())
-        self.save = self._switch("Keep what was heard in the log", opts.save_transcripts,
-                                 "save_transcripts",
-                                 "Off: transcripts are used and immediately discarded")
         engine.status_changed.connect(self.refresh)
         engine.install_progress.connect(self._progress)
         engine.install_finished.connect(self._finished)

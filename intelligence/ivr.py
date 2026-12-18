@@ -137,6 +137,8 @@ FILLER = {"sorry", "okay", "ok", "please", "thanks", "thank", "you", "um", "uh",
 # "for"/"to"/"won"/"ate" only count where the sequence expects that number.
 LIST_DIGITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
                "seven": 7, "eight": 8, "nine": 9}
+LAST_LABEL_STOPS = {"your", "please", "if", "to", "you", "press", "say", "for", "thank", "we",
+                    "our", "this", "the"}
 LIST_SOUNDALIKE = {"won": 1, "to": 2, "too": 2, "for": 4, "free": 3, "tree": 3, "ate": 8, "sex": 6}
 
 
@@ -149,8 +151,21 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
     location six get rates or seven more' → [(3, …), (4, …), (5, …), (6, …), (7, …)].
     Needs three or more numbers counting up by one (or two starting at one),
     each followed by words."""
+    # three or more number words in a row are a spoken number (account,
+    # phone, order…), never menu keys
+    in_run = set()
+    i = 0
+    while i < len(words):
+        j = i
+        while j < len(words) and (words[j] in LIST_DIGITS or words[j].isdigit()):
+            j += 1
+        if j - i >= 3:
+            in_run.update(range(i, j))
+        i = max(j, i + 1)
     cands = []
     for i, w in enumerate(words):
+        if i in in_run:
+            continue
         if w in LIST_DIGITS:
             cands.append((i, LIST_DIGITS[w], False))
         elif w in LIST_SOUNDALIKE:
@@ -175,7 +190,15 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
     out = []
     two = len(best) == 2
     for n, (i, d) in enumerate(best):
-        end = best[n + 1][0] if n + 1 < len(best) else min(len(words), i + 9)
+        if n + 1 < len(best):
+            end = best[n + 1][0]
+        else:
+            # last item: stop where the next sentence or a spoken number starts
+            end = min(len(words), i + 9)
+            for j in range(i + 2, end):
+                if j in in_run or words[j] in LAST_LABEL_STOPS:
+                    end = j
+                    break
         ws = words[i + 1:end]
         while ws and ws[-1] in ("or", "and", "press", "say", "for", "to", "too"):
             ws = ws[:-1]          # "…billing and payments for" ← start of the next item
