@@ -46,6 +46,7 @@ class AudioManager:
 
         # Codec most recently selected by the phone via +BCS
         self._codec: int = self.CODEC_CVSD
+        self._transport: str = ""
         # Phone-initiated SCO link accepted before the call went active
         self._lock = threading.Lock()
         self._pending_fd: int = -1
@@ -118,8 +119,16 @@ class AudioManager:
         )
         if ok:
             self._active = True
+            self._transport = "phone-initiated SCO"
             self._apply_volume()
         return ok
+
+    def link_info(self) -> dict:
+        """Read-only snapshot of the current/last call audio link (Diagnostics)."""
+        info = self._bridge.link_info()
+        if info:
+            info["transport"] = self._transport
+        return info
 
     def set_call_devices(self, output_sink: str, input_source: str):
         """Set which audio devices to use during calls."""
@@ -182,6 +191,7 @@ class AudioManager:
 
         if ok:
             self._active = True
+            self._transport = "computer-initiated SCO"
             self._apply_volume()
             logger.info("SCO audio running  out=%s  in=%s",
                         self._call_output_sink or "(default)",

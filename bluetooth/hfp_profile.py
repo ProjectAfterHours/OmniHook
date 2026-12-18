@@ -42,6 +42,7 @@ class HfpProfileManager:
         on_codec_negotiated: Optional[Callable] = None,
         on_dial_error: Optional[Callable] = None,
         on_bt_powered: Optional[Callable] = None,   # called with True/False
+        on_indicator: Optional[Callable] = None,    # (device_path, name, value)
     ):
         self._adapter = adapter
         self._preferred_codec = preferred_codec
@@ -54,6 +55,7 @@ class HfpProfileManager:
         self._on_codec_negotiated = on_codec_negotiated
         self._on_dial_error = on_dial_error
         self._on_bt_powered = on_bt_powered
+        self._on_indicator = on_indicator
 
         self._connections: dict[str, object] = {}   # device_path → SLCConnection
         self._loop = None
@@ -248,6 +250,8 @@ class HfpProfileManager:
             on_call_active=self._on_call_active,
             on_codec_negotiated=self._on_codec_negotiated,
             on_dial_error=self._on_dial_error,
+            on_indicator=(lambda n, v, p=device_path: self._on_indicator(p, n, v))
+                         if self._on_indicator else None,
         )
         self._connections[device_path] = slc
         slc.start()

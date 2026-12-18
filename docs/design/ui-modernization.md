@@ -1,6 +1,6 @@
 # HandsFree UI/UX modernization: design
 
-Status: **Draft for review**. Branch: `feat/ui-modernization`.
+Status: **Approved; implemented behind a flag** (`--ui next` or `[ui] shell = "next"`). Branch: `feat/ui-modernization`.
 Upstream: [PavelTarlev1/handsfree-linux](https://github.com/PavelTarlev1/handsfree-linux), MIT License © 2024 Pavel Tarlev.
 
 ## 1. Goals and non-goals
@@ -253,10 +253,33 @@ The tests are in `tests/test_dialing.py` (US, CA, BG, GB, DE, FR, AU, IN, JP, NL
 - The README gains a "Fork notice" crediting upstream, and the About page shows "Based on HandsFree by Pavel Tarlev" with a link.
 - `THIRD_PARTY_LICENSES.md` lists PyQt6 (GPL v3; distribution implications noted), phonenumbers (Apache-2.0), Lucide icons (ISC), dbus-python, vobject and psutil.
 
-## 13. Open questions for review
+## 13. Decisions (approved 2026-12-18)
 
-1. **Icon set**: Lucide (consistent, MIT-compatible) or the GNOME/Adwaita symbolic icons from the system theme (native-looking, but they vary by distro)?
-2. **Window decorations**: native (recommended) or keep the custom title bar?
-3. **Call view**: take over the main window (proposed), or open as a separate window?
-4. **Tray on GNOME**: depend on the AppIndicator extension being present (Ubuntu default), or make background mode opt-in?
-5. **Keep the old UI behind a flag** for one release, or switch over in one go once parity is reached?
+1. **Icons**: a single bundled line-icon set. It is drawn for this project in `ui/design/icons.py`, so there is no third-party artwork or download. The style matches the popular open-source sets and is recoloured from theme tokens at runtime.
+2. **Window decorations**: native. The custom frameless title bar is dropped.
+3. **Call view**: shown inside the main window, and the sidebar shows a "return to call" bar.
+4. **Tray**: uses the AppIndicator extension (on by default on Ubuntu). If no tray is available, closing the window quits instead of hiding.
+5. **Rollout**: the classic UI stays the default until the new one has been proven on real calls; then the default switches and the classic code is removed.
+
+### Deviation: Wayland
+
+GNOME on Wayland does not let applications position their windows, keep them always on top, or take focus. A floating mini call window or a bottom-right incoming popup therefore cannot be made reliable. Instead:
+
+- **Incoming call**: the call screen opens in the main window, and a GNOME notification with **Answer** / **Decline** buttons is sent (urgency critical, resident). The notification works even when the window is behind others or minimised.
+- **Ongoing call while the window is in the background**: a resident notification with **Mute/Unmute** and **Hang up** buttons replaces the floating mini window. It is withdrawn when the window is focused.
+- **Missed call**: a notification with a **Call back** button.
+
+### Controller fix found during this work
+
+Hanging up while muted left the system microphone muted, which affected other apps such as Webex. The controller now unmutes at the end of every call.
+
+## 14. Using the new interface
+
+```
+.venv/bin/python main.py --ui next          # one run
+# or permanently, in ~/.config/handsfree/config.toml:
+[ui]
+shell = "next"
+```
+
+Launching from the app grid opens the window. "Launch at login" (Settings) starts it in the background (`--minimised`). A second launch raises the running instance instead of starting a second Bluetooth stack.

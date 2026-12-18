@@ -85,6 +85,10 @@ def app(qapp, tmp_path, monkeypatch):
     a._call_start_time = None
     a._call_was_active = False
     a._pactl_calls = pactl_calls
+    from core.state import AppState
+    a._state = AppState()
+    a._popup_cls = None
+    a._link_timer = None
     yield a
     if a._reconnect_timer:
         a._reconnect_timer.cancel()
@@ -274,3 +278,84 @@ class TestConnection:
         app._on_disconnected("/org/bluez/hci0/dev_11_22_33_44_55_66")
         app._window.on_disconnected.assert_not_called()
         assert app._current_device_path == DEV
+
+
+# ── AppState (drives the new interface) ──────────────────────────────────────
+
+class TestAppState:
+    def test_outgoing_call_state_flow(self, app):
+        from core.state import CallPhase
+        app._on_dial_requested("3305550101")
+        assert app._state.call.phase == CallPhase.DIALING
+        assert app._state.call.number == "+13305550101"
+        app._on_call_active()
+        assert app._state.call.phase == CallPhase.ACTIVE
+        assert app._state.call.direction == "outgoing"
+        assert app._state.call.started_at is not None
+        app._on_call_ended()
+        assert app._state.call.phase == CallPhase.IDLE
+
+    def test_incoming_names_contact_and_counts_missed(self, app):
+        from core.state import CallPhase
+        app._store.upsert_contact(Contact(phone_uid="u1", display_name="Alice",
+                                          phone_number="+13305550101"))
+        app._ring_number = "+13305550101"
+        app._on_ring("+13305550101")
+        assert app._state.call.phase == CallPhase.INCOMING
+        assert app._state.call.name == "Alice"
+        app._on_call_ended()
+        assert app._state.missed_calls == 1
+
+    def test_hanging_up_while_muted_unmutes_microphone(self, app):
+        app._on_dial_requested("3305550101")
+        app._on_call_active()
+        app._on_mute_requested(True)
+        assert app._state.muted
+        app._audio.mute_microphone.reset_mock()
+        app._on_hangup()
+        app._audio.mute_microphone.assert_called_once_with(False)
+        assert not app._state.muted
+
+    def test_no_unmute_when_not_muted(self, app):
+        app._on_dial_requested("3305550101")
+        app._on_hangup()
+        app._audio.mute_microphone.assert_not_called()
+
+    def test_dtmf_digits_recorded_during_call(self, app):
+        app._on_dial_requested("3305550101")
+        for d in "12#":
+            app._on_dtmf_requested(d)
+        assert app._state.call.dtmf == "12#"
+
+    def test_battery_and_signal_indicators(self, app):
+        app._on_indicator(DEV, "battchg", 3)
+        app._on_indicator(DEV, "signal", 5)
+        app._on_indicator(DEV, "roam", 0)
+        app._on_indicator("/org/bluez/hci0/dev_OTHER", "battchg", 1)
+        assert app._state.phone.battery == 3
+        assert app._state.phone.signal == 5
+        assert app._state.phone.roaming is False
+
+    def test_disconnect_clears_phone_status(self, app):
+        app._on_indicator(DEV, "battchg", 3)
+        app._on_disconnected(DEV)
+        assert app._state.phone.battery is None
+        from core.state import Connection
+        assert app._state.connection == Connection.DISCONNECTED
+
+    def test_codec_and_link_info_reach_state(self, app):
+        app._audio.link_info.return_value = {"codec": "mSBC", "sample_rate": 16000, "running": True}
+        app._on_codec_negotiated(2)
+        app._poll_link()
+        assert app._state.codec == 2
+        assert app._state.audio_link["sample_rate"] == 16000
+
+    def test_region_change_persists(self, app, tmp_path, monkeypatch):
+        import core.config as cfgmod
+        monkeypatch.setattr(cfgmod, "CONFIG_DIR", tmp_path)
+        monkeypatch.setattr(cfgmod, "CONFIG_FILE", tmp_path / "config.toml")
+        app._on_region_changed("CA")
+        assert app._state.region == "CA"
+        assert 'region = "CA"' in (tmp_path / "config.toml").read_text()
+        app._on_region_changed("XX")
+        assert app._state.region == "CA"

@@ -75,7 +75,9 @@ class DialConfig:
 class UIConfig:
     show_main_window_on_start: bool = False
     call_popup_timeout_seconds: int = 30
-    theme: str = "VS Code Dark"
+    theme: str = "VS Code Dark"       # legacy (classic UI)
+    theme_mode: str = ""              # system | light | dark (new UI); "" = derive from theme
+    shell: str = "classic"            # classic | next
 
 
 @dataclass
@@ -150,6 +152,8 @@ class Config:
         self.ui.show_main_window_on_start = ui.get("show_main_window_on_start", self.ui.show_main_window_on_start)
         self.ui.call_popup_timeout_seconds = ui.get("call_popup_timeout_seconds", self.ui.call_popup_timeout_seconds)
         self.ui.theme = ui.get("theme", self.ui.theme)
+        self.ui.theme_mode = str(ui.get("theme_mode", self.ui.theme_mode) or "")
+        self.ui.shell = str(ui.get("shell", self.ui.shell) or "classic")
 
     def _write_defaults(self):
         """Write a commented default config file for the user to edit."""

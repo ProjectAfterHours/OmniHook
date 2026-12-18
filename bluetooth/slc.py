@@ -73,6 +73,7 @@ class SLCConnection:
         on_call_active: Optional[Callable] = None,
         on_codec_negotiated: Optional[Callable] = None,
         on_dial_error: Optional[Callable] = None,
+        on_indicator: Optional[Callable] = None,
     ):
         self._sock = sock
         self._sock.settimeout(self.READ_TIMEOUT)
@@ -92,6 +93,8 @@ class SLCConnection:
         self._on_call_active = on_call_active
         self._on_codec_negotiated = on_codec_negotiated
         self._on_dial_error = on_dial_error
+        # Phone status indicators (battchg, signal, service, roam): name, value
+        self._on_indicator = on_indicator
         self._dialing = False   # True while waiting for ATD response
 
         # Indicator mapping: index → name (populated from AT+CIND=? response)
@@ -318,6 +321,10 @@ class SLCConnection:
         elif event.kind == "ciev":
             self._handle_ciev(event.params)
 
+        elif event.kind == "cind_values":
+            # Keepalive AT+CIND? replies: refresh status indicators only.
+            self._report_status_indicators(event.params.get("values", []))
+
         elif event.kind == "bcs":
             codec = event.params.get("codec", AT.CODEC_CVSD)
             logger.info("Codec selected: %s", "mSBC" if codec == AT.CODEC_MSBC else "CVSD")
@@ -363,6 +370,7 @@ class SLCConnection:
         value = params.get("value", 0)
         name = self._indicator_map.get(index, f"ind{index}")
         logger.debug("CIEV: %s=%d", name, value)
+        self._emit_indicator(name, value)
 
         if name == "call":
             if value == 1 and self._call_state != CallState.ACTIVE:
@@ -398,8 +406,22 @@ class SLCConnection:
         self._indicator_map = {i + 1: name for i, name in enumerate(names)}
         logger.debug("Indicator map: %s", self._indicator_map)
 
+    STATUS_INDICATORS = ("battchg", "signal", "service", "roam")
+
+    def _emit_indicator(self, name: str, value: int):
+        if name in self.STATUS_INDICATORS and self._on_indicator:
+            try:
+                self._on_indicator(name, int(value))
+            except Exception:
+                logger.exception("on_indicator callback failed")
+
+    def _report_status_indicators(self, values: list[int]):
+        for i, val in enumerate(values):
+            self._emit_indicator(self._indicator_map.get(i + 1, ""), val)
+
     def _apply_cind_values(self, values: list[int]):
         """Apply initial indicator values from AT+CIND? response."""
+        self._report_status_indicators(values)
         for i, val in enumerate(values):
             name = self._indicator_map.get(i + 1)
             if name == "call" and val == 1:

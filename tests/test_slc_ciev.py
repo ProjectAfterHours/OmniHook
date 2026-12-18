@@ -308,3 +308,42 @@ class TestCallsetupActiveGuard:
         slc._handle_ciev({"index": 2, "value": 0})
 
         assert ended == ["ended"]
+
+
+# ── status indicators (battery / signal) ──────────────────────────────────────
+
+class TestStatusIndicators:
+    def test_ciev_battery_and_signal_reported(self):
+        got = []
+        slc = _make_slc(on_indicator=lambda n, v: got.append((n, v)))
+        slc._handle_ciev({"index": 5, "value": 3})
+        slc._handle_ciev({"index": 4, "value": 5})
+        assert got == [("battchg", 3), ("signal", 5)]
+
+    def test_call_indicators_not_reported(self):
+        got = []
+        slc = _make_slc(on_indicator=lambda n, v: got.append((n, v)))
+        slc._handle_ciev({"index": 1, "value": 0})
+        slc._handle_ciev({"index": 2, "value": 0})
+        assert got == []
+
+    def test_initial_cind_values_reported_and_call_state_kept(self):
+        got = []
+        slc = _make_slc(on_indicator=lambda n, v: got.append((n, v)))
+        slc._apply_cind_values([1, 0, 0, 4, 2])
+        assert got == [("signal", 4), ("battchg", 2)]
+        assert slc._call_state == CallState.ACTIVE
+
+    def test_keepalive_cind_reply_refreshes_without_touching_calls(self):
+        got = []
+        ended = []
+        slc = _make_slc(on_indicator=lambda n, v: got.append((n, v)),
+                        on_call_ended=lambda: ended.append(1))
+        slc._dispatch("+CIND: 0,0,0,2,1")
+        assert got == [("signal", 2), ("battchg", 1)]
+        assert ended == []
+
+    def test_no_callback_is_fine(self):
+        slc = _make_slc()
+        slc._handle_ciev({"index": 5, "value": 3})
+        slc._dispatch("+CIND: 0,0,0,2,1")

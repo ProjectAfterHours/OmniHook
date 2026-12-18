@@ -40,6 +40,7 @@ import socket
 import struct as _struct
 import subprocess
 import threading
+import time
 from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
@@ -136,6 +137,9 @@ class SCOBridge:
         # (choppy, robotic audio on our side too).
         self.echo_cancel = False
         self._ec_module: Optional[str] = None
+        # Read-only facts about the current/last audio link, for Diagnostics.
+        self._link: dict = {}
+        self._play_state: Optional[dict] = None
         # Set True when mSBC decode fails; subsequent calls use CVSD directly.
         # Cleared automatically when the app upgrades (new version may have fixed mSBC).
         from core.config import load_pref, save_pref
@@ -224,8 +228,21 @@ class SCOBridge:
             logger.error("SCO bridge: could not establish link to %s", remote_addr)
             return False
 
+    def link_info(self) -> dict:
+        """Snapshot of the current (or last) audio link. Read-only."""
+        info = dict(self._link)
+        if not info:
+            return {}
+        info["running"] = self._running
+        info["rx_packet_sizes"] = dict(sorted(self._rx_sizes.items()))
+        ps = self._play_state or {}
+        info["playback_dropped_bytes"] = ps.get("dropped", 0)
+        return info
+
     def stop(self):
         self._running = False
+        if self._link and self._link.get("ended") is None:
+            self._link["ended"] = time.time()
 
         for proc in (self._play_proc, self._rec_proc):
             if proc:
@@ -367,6 +384,16 @@ class SCOBridge:
         self._rate = rate
         latency_arg = _pacat_latency_arg()
         output_sink, input_source = self._setup_echo_cancel(output_sink, input_source, rate)
+        self._link = {
+            "codec": "mSBC" if use_msbc else "CVSD",
+            "sample_rate": rate,
+            "sco_mtu": self._sco_mtu,
+            "echo_cancel": self._ec_module is not None,
+            "output": self._output_sink or "(default)",
+            "input": self._input_source or "(default)",
+            "started": time.time(),
+            "ended": None,
+        }
 
         play_cmd = [
             "pacat", "--playback", "--raw",
@@ -609,6 +636,7 @@ class SCOBridge:
         batch = bytearray()
         threshold = self._rate * 2 * _PLAYBACK_CHUNK_MS // 1000
         state = {"dropped": 0, "dead": False}
+        self._play_state = state
         try:
             fd = proc.stdin.fileno()
             if not isinstance(fd, int):

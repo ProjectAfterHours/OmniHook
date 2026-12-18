@@ -31,6 +31,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 def parse_args():
     parser = argparse.ArgumentParser(description="HandsFree — Bluetooth Hands-Free")
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
+    parser.add_argument("--minimised", "--minimized", action="store_true",
+                        help="Start in the background (tray) without showing the window")
+    parser.add_argument("--ui", choices=["classic", "next"], default=None,
+                        help="Interface to use (default: [ui] shell in config.toml)")
     parser.add_argument(
         "--log-file",
         default=None,
@@ -151,9 +155,23 @@ def main():
     except Exception:
         pass
 
+    # Single instance: a second launch just brings the running app forward.
+    from core.single_instance import SingleInstance
+    instance = SingleInstance()
+    if not instance.acquire():
+        log.info("HandsFree is already running — asking it to show its window")
+        instance.send("show")
+        sys.exit(0)
+
+    if args.ui:
+        os.environ["HANDSFREE_UI"] = args.ui
+
     from core.app import HandsFreeApp
     app = HandsFreeApp(qt_app)
-    app.start()
+    instance.message.connect(lambda msg: msg == "show" and app.show_window())
+    # The new interface opens its window when launched from the app grid;
+    # --minimised (used by "Launch at login") always starts in the background.
+    app.start(show_window=False if args.minimised else (True if app.uses_next_ui else None))
 
     sys.exit(qt_app.exec())
 

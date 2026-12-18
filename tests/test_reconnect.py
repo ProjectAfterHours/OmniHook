@@ -19,6 +19,8 @@ def _app(**attrs):
     SimpleNamespace accepts any attribute (including underscore names),
     making it a clean stand-in for HandsFreeApp without needing Qt.
     """
+    from core.state import AppState
+    attrs.setdefault("_state", AppState())
     return types.SimpleNamespace(**attrs)
 
 
@@ -127,6 +129,7 @@ class TestManualDisconnectResetOnAutoReconnect:
             _store=MagicMock(count=lambda: 0),
             _refresh_devices=MagicMock(),
             _should_sync=MagicMock(return_value=False),
+            _state=__import__("core.state", fromlist=["AppState"]).AppState(),
         )
 
     def test_manual_disconnect_cleared_on_auto_reconnect(self):

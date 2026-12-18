@@ -1,0 +1,21 @@
+"""What every page gets: state, services and the command sink."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from core import dialing
+from core.services.contacts import ContactService
+from core.state import AppState
+
+
+@dataclass
+class ShellContext:
+    state: AppState
+    contacts: ContactService
+    cfg: object
+    dial: Callable[[str], None]          # place a call
+    command: Callable[..., None]         # generic command: command(name, *args)
+
+    def fmt(self, number: str) -> str:
+        return dialing.format_for_display(number, self.state.region) if number else ""

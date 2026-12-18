@@ -52,6 +52,7 @@ class _Bridge(QObject):
     sig_devices_ready = pyqtSignal(object)  # list[dict] of paired devices
     sig_dial_error = pyqtSignal()
     sig_bt_powered = pyqtSignal(bool)       # True = adapter on, False = off
+    sig_indicator = pyqtSignal(str, str, int)  # device_path, name, value (battchg/signal/…)
 
 
 class HandsFreeApp(QObject):
@@ -82,36 +83,79 @@ class HandsFreeApp(QObject):
         self._call_start_time: Optional[float] = None
         self._call_was_active: bool = False   # True once _on_call_active fires
 
+        from core.state import AppState
+        self._state = AppState()
+        self._state.region = self._cfg.dial.region
+        self._link_timer = None
+
         self._init_ui()
         self._connect_bridge_signals()
         self._apply_saved_audio_settings()
         self._window.apply_theme(self._cfg.ui.theme)
 
-    def start(self):
-        """Called after Qt app is set up. Starts all background services."""
+    @property
+    def uses_next_ui(self) -> bool:
+        return self._popup_cls is not None
+
+    def show_window(self):
+        self._window.show()
+        self._window.raise_()
+        self._window.activateWindow()
+
+    def start(self, show_window: Optional[bool] = None):
+        """Called after Qt app is set up. Starts all background services.
+
+        show_window: None = follow [ui] show_main_window_on_start; True = show.
+        """
         self._start_bluetooth()
         self._start_voip_detector()
 
-        if self._cfg.ui.show_main_window_on_start:
+        if show_window or (show_window is None and self._cfg.ui.show_main_window_on_start):
             self._window.show()
 
         if not self._cfg.dial.region or self._cfg.dial.region_needs_confirmation:
             from PyQt6.QtCore import QTimer
             QTimer.singleShot(800, self._ask_region)
 
-        self._tray.show_notification(
-            "HandsFree ready",
-            "Waiting for Bluetooth connection…",
-        )
+        if not self.uses_next_ui:
+            self._tray.show_notification(
+                "HandsFree ready",
+                "Waiting for Bluetooth connection…",
+            )
 
     # ── Initialisation helpers ────────────────────────────────────────────────
 
-    def _init_ui(self):
-        from ui.main_window import MainWindow
-        from ui.tray import TrayIcon
+    def _use_next_ui(self) -> bool:
+        import os
+        choice = os.environ.get("HANDSFREE_UI") or self._cfg.ui.shell
+        return choice == "next"
 
-        self._window = MainWindow(self._store)
+    def _init_ui(self):
+        if self._use_next_ui():
+            from ui.shell.main_window import ShellWindow as MainWindow
+            from ui.shell.tray import ShellTray as TrayIcon
+            from ui.shell.incoming import IncomingCallWindow
+            self._popup_cls = IncomingCallWindow
+            logger.info("Using the new HandsFree interface")
+        else:
+            from ui.main_window import MainWindow
+            from ui.tray import TrayIcon
+            self._popup_cls = None
+
+        if self._popup_cls:
+            self._window = MainWindow(self._store, self._state, self._cfg)
+        else:
+            self._window = MainWindow(self._store)
         self._tray = TrayIcon()
+        if hasattr(self._tray, "bind_state"):
+            self._tray.bind_state(self._state)
+        if hasattr(self._window, "answer_requested"):
+            self._window.quit_requested.connect(self._on_quit)
+            self._window.answer_requested.connect(self._on_answer)
+            self._window.decline_requested.connect(self._on_reject)
+            self._window.region_changed.connect(self._on_region_changed)
+            self._window.echo_cancel_changed.connect(self._on_echo_cancel_changed)
+            self._window.ui_option_changed.connect(self._on_ui_option_changed)
 
         # Window signals → app
         self._window.dial_requested.connect(self._on_dial_requested)
@@ -154,6 +198,17 @@ class HandsFreeApp(QObject):
         b.sig_connected.connect(self._on_connected)
         b.sig_connecting.connect(self._window.on_connecting)
         b.sig_connect_failed.connect(self._window.on_disconnected)
+        from core.state import Connection
+        b.sig_connecting.connect(lambda name: (
+            self._state.set("device_name", name),
+            self._state.set("connection", Connection.CONNECTING)))
+        b.sig_connect_failed.connect(lambda: self._state.set(
+            "connection", Connection.DISCONNECTED if not self._current_device_path
+            else Connection.CONNECTED))
+        b.sig_sync_started.connect(lambda: self._state.update("sync", running=True, last_error=""))
+        b.sig_devices_ready.connect(lambda devs: self._state.set("devices", list(devs)))
+        b.sig_bt_powered.connect(self._on_bt_powered_state)
+        b.sig_indicator.connect(self._on_indicator)
         b.sig_disconnected.connect(self._on_disconnected)
         b.sig_ring.connect(self._on_ring)
         b.sig_call_active.connect(self._on_call_active)
@@ -194,6 +249,7 @@ class HandsFreeApp(QObject):
                 on_codec_negotiated=self._cb_codec,
                 on_dial_error=self._cb_dial_error,
                 on_bt_powered=self._cb_bt_powered,
+                on_indicator=self._bridge.sig_indicator.emit,
             )
             self._hfp.start()
             # Delay first refresh so the GLib/D-Bus thread has time to set up _bus
@@ -326,6 +382,10 @@ class HandsFreeApp(QObject):
         self._manual_disconnect = False
         self._current_device_path = device_path
         self._current_device_name = device_name
+        from core.state import Connection, PhoneStatus
+        self._state.set("device_path", device_path)
+        self._state.set("device_name", device_name)
+        self._state.set("connection", Connection.CONNECTED)
         self._tray.set_connected(device_name)
         self._window.on_connected(device_name)
         self._tray.show_notification("HandsFree", f"Connected to {device_name}")
@@ -346,6 +406,9 @@ class HandsFreeApp(QObject):
             name = self._current_device_name or "phone"
             self._current_device_path = None
             self._current_device_name = None
+            from core.state import Connection, PhoneStatus
+            self._state.set("connection", Connection.DISCONNECTED)
+            self._state.set("phone", PhoneStatus())
             self._tray.set_disconnected()
             self._window.on_disconnected()
             if self._manual_disconnect:
@@ -397,7 +460,15 @@ class HandsFreeApp(QObject):
                 pass
 
         contact = self._store.lookup_by_number(number)
-        from ui.call_popup import IncomingCallPopup
+        from core.state import CallInfo, CallPhase
+        self._state.set("call", CallInfo(
+            phase=CallPhase.INCOMING, number=number, direction="incoming",
+            name=contact.effective_name if contact else "",
+            contact_id=contact.id if contact else None))
+        if self._popup_cls is not None:
+            IncomingCallPopup = self._popup_cls
+        else:
+            from ui.call_popup import IncomingCallPopup
         self._popup = IncomingCallPopup(
             number=number,
             contact=contact,
@@ -426,6 +497,17 @@ class HandsFreeApp(QObject):
         self._call_was_active = True
         if not self._call_start_time:
             self._call_start_time = time.monotonic()
+        from core.state import CallPhase
+        prev = self._state.call
+        self._state.update("call", phase=CallPhase.ACTIVE,
+                           number=prev.number or self._ring_number,
+                           direction=prev.direction or "incoming",
+                           started_at=time.monotonic())
+        self._start_link_poll()
+        if self._popup is not None and self._popup_cls is not None:
+            # New UI: the incoming prompt (notification) goes once answered anywhere
+            self._popup.close()
+            self._popup = None
         self._tray.set_in_call(self._ring_number)
         self._window.on_call_active(self._ring_number)
         # Run SCO connect in a thread — libc.connect() blocks and would freeze the UI
@@ -469,6 +551,7 @@ class HandsFreeApp(QObject):
                 self._store.update_call_direction(self._call_log_id, "missed")
                 self._tray.add_missed_call()
                 self._window.add_missed_call()
+                self._state.set("missed_calls", self._state.missed_calls + 1)
 
             # Back-fill contact_id if it was missing at ring/dial time
             number = self._ring_number or self._last_dialled
@@ -480,6 +563,7 @@ class HandsFreeApp(QObject):
         self._tray.set_call_ended()
         self._window.on_call_ended()   # refresh_call_log() runs here — now reads updated rows
         self._audio.on_call_ended()
+        self._finish_call_state()
 
         self._call_log_id = None
         self._call_start_time = None
@@ -489,15 +573,18 @@ class HandsFreeApp(QObject):
     @pyqtSlot(int)
     def _on_codec_negotiated(self, codec: int):
         self._active_codec = codec
+        self._state.set("codec", codec)
 
     @pyqtSlot(str)
     def _on_audio_output_changed(self, sink_name: str):
         self._cfg.audio.call_output_device = sink_name
+        self._state.update("audio", output=sink_name)
         self._audio.set_call_devices(sink_name, self._cfg.audio.call_input_device)
         self._save_audio_config()
 
     @pyqtSlot(str)
     def _on_audio_input_changed(self, source_name: str):
+        self._state.update("audio", input=source_name)
         self._cfg.audio.call_input_device = source_name
         self._audio.set_call_devices(self._cfg.audio.call_output_device, source_name)
         self._save_audio_config()
@@ -505,18 +592,21 @@ class HandsFreeApp(QObject):
     @pyqtSlot(int)
     def _on_volume_changed(self, pct: int):
         self._cfg.audio.call_volume = pct
+        self._state.update("audio", volume=pct)
         self._audio.set_call_volume(pct)
         self._save_audio_config()
 
     @pyqtSlot(int)
     def _on_ring_volume_changed(self, pct: int):
         self._cfg.audio.ring_volume = pct
+        self._state.update("audio", ring_volume=pct)
         self._ringer.set_volume(pct)
         self._save_audio_config()
 
     @pyqtSlot(int)
     def _on_mic_sensitivity_changed(self, pct: int):
         self._cfg.audio.mic_sensitivity = pct
+        self._state.update("audio", mic_sensitivity=pct)
         # Apply immediately if a call is active
         src = self._cfg.audio.call_input_device or "@DEFAULT_SOURCE@"
         import subprocess
@@ -553,6 +643,11 @@ class HandsFreeApp(QObject):
 
     def _apply_saved_audio_settings(self):
         """Push config values into AudioManager and the Settings UI dropdowns."""
+        from core.state import AudioSelection
+        a = self._cfg.audio
+        self._state.set("audio", AudioSelection(
+            output=a.call_output_device, input=a.call_input_device, volume=a.call_volume,
+            ring_volume=a.ring_volume, mic_sensitivity=a.mic_sensitivity))
         self._audio.set_echo_cancel(self._cfg.audio.echo_cancel)
         self._audio.set_call_devices(
             self._cfg.audio.call_output_device,
@@ -593,6 +688,87 @@ class HandsFreeApp(QObject):
         except Exception as e:
             logger.warning("Could not save audio config: %s", e)
 
+    # ── State helpers (new UI) ────────────────────────────────────────────────
+
+    def _finish_call_state(self):
+        """Back to idle; never leave the microphone muted after a call."""
+        from core.state import CallInfo
+        if self._state.muted:
+            self._audio.mute_microphone(False)
+            self._state.set("muted", False)
+        self._stop_link_poll()
+        self._state.set("call", CallInfo())
+        self._state.calls_changed.emit()
+
+    def _start_link_poll(self):
+        from PyQt6.QtCore import QTimer
+        if self._link_timer is None:
+            self._link_timer = QTimer(self)
+            self._link_timer.setInterval(1000)
+            self._link_timer.timeout.connect(self._poll_link)
+        self._link_timer.start()
+
+    def _stop_link_poll(self):
+        if self._link_timer is not None:
+            self._link_timer.stop()
+        self._poll_link()
+
+    def _poll_link(self):
+        try:
+            info = self._audio.link_info()
+        except Exception:
+            info = {}
+        if isinstance(info, dict) and info:
+            self._state.set("audio_link", info)
+
+    @pyqtSlot(str, str, int)
+    def _on_indicator(self, device_path: str, name: str, value: int):
+        if device_path != self._current_device_path:
+            return
+        field = {"battchg": "battery", "signal": "signal",
+                 "service": "service", "roam": "roaming"}.get(name)
+        if not field:
+            return
+        val = bool(value) if field in ("service", "roaming") else int(value)
+        self._state.update("phone", **{field: val})
+
+    @pyqtSlot(bool)
+    def _on_bt_powered_state(self, on: bool):
+        from core.state import Connection
+        if not on:
+            self._state.set("connection", Connection.BT_OFF)
+        elif self._state.connection == Connection.BT_OFF:
+            self._state.set("connection", Connection.DISCONNECTED)
+
+    @pyqtSlot(str)
+    def _on_region_changed(self, region: str):
+        from core.dialing import is_valid_region
+        if is_valid_region(region):
+            self._cfg.save_dial_region(region)
+            self._state.set("region", self._cfg.dial.region)
+
+    @pyqtSlot(bool)
+    def _on_echo_cancel_changed(self, enabled: bool):
+        from core.config import set_config_value
+        self._cfg.audio.echo_cancel = bool(enabled)
+        self._audio.set_echo_cancel(bool(enabled))
+        set_config_value("audio", "echo_cancel", bool(enabled))
+
+    @pyqtSlot(str, object)
+    def _on_ui_option_changed(self, key: str, value):
+        from core.config import set_config_value
+        if key == "theme_mode":
+            self._cfg.ui.theme_mode = str(value)
+        elif key == "start_minimised":
+            self._cfg.ui.show_main_window_on_start = not bool(value)
+            set_config_value("ui", "show_main_window_on_start", not bool(value))
+            return
+        elif key == "shell":
+            self._cfg.ui.shell = str(value)
+        else:
+            return
+        set_config_value("ui", key, value)
+
     def _ask_region(self):
         """First run (or unconfirmed legacy default): ask the user for their region."""
         from core.dialing import suggest_region
@@ -601,6 +777,7 @@ class HandsFreeApp(QObject):
         dlg = RegionDialog(current, migrated=self._cfg.dial.region_needs_confirmation)
         if dlg.exec() and dlg.region:
             self._cfg.save_dial_region(dlg.region)
+            self._state.set("region", self._cfg.dial.region)
             logger.info("Dial region set to %s", dlg.region)
 
     @pyqtSlot()
@@ -618,9 +795,13 @@ class HandsFreeApp(QObject):
     @pyqtSlot(int)
     def _on_sync_done(self, count: int):
         self._contacts_refreshed = True
-        self._window._contacts_widget.refresh()
+        self._window.refresh_contacts()
         self._window.refresh_call_log()
         total = self._store.count()
+        self._state.set("sync", __import__("core.state", fromlist=["SyncStatus"]).SyncStatus(
+            running=False, total=total, last_done=time.time()))
+        self._state.contacts_changed.emit()
+        self._state.calls_changed.emit()
         self._window.on_sync_done(count, total)
         self._tray.show_notification(
             "Sync complete",
@@ -629,6 +810,7 @@ class HandsFreeApp(QObject):
 
     @pyqtSlot(str)
     def _on_sync_error(self, message: str):
+        self._state.update("sync", running=False, last_error=message)
         dlg = QMessageBox(self._window)
         dlg.setWindowTitle("Contact sync failed")
         dlg.setIcon(QMessageBox.Icon.Warning)
@@ -658,15 +840,19 @@ class HandsFreeApp(QObject):
         if self._hfp:
             logger.info("Keypad tone: %s", digit)
             self._hfp.dtmf(digit, self._current_device_path)
+            if self._state.in_call:
+                self._state.update("call", dtmf=(self._state.call.dtmf + digit)[-32:])
 
     @pyqtSlot(bool)
     def _on_mute_requested(self, muted: bool):
         self._audio.mute_microphone(muted)
+        self._state.set("muted", bool(muted))
 
     @pyqtSlot(bool)
     def _on_tray_mute_changed(self, muted: bool):
         logger.info("Notifications %s", "muted" if muted else "unmuted")
         self._window.set_muted(muted)
+        self._state.set("notifications_muted", bool(muted))
 
     def _on_statusbar_mute_clicked(self):
         if self._tray.is_muted():
@@ -698,6 +884,13 @@ class HandsFreeApp(QObject):
         )
         self._call_start_time = time.monotonic()
         self._call_was_active = True   # outgoing — treat as active from the start
+
+        from core.state import CallInfo, CallPhase
+        self._state.set("call", CallInfo(
+            phase=CallPhase.DIALING, number=number, direction="outgoing",
+            name=contact.effective_name if contact else "",
+            contact_id=contact.id if contact else None))
+        self._state.calls_changed.emit()
 
         # Show in-call screen immediately so user sees End Call + volume controls
         self._window.on_dialling(number)
@@ -891,6 +1084,7 @@ class HandsFreeApp(QObject):
             self._window.activateWindow()
             self._tray.clear_missed_calls()
             self._window.clear_missed_calls()
+            self._state.set("missed_calls", 0)
 
     def _refresh_devices(self):
         # Run D-Bus device enumeration in a thread — doing it on the Qt main

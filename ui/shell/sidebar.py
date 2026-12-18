@@ -1,0 +1,254 @@
+"""Persistent navigation sidebar with the phone status card."""
+from __future__ import annotations
+
+from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtWidgets import (
+    QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
+)
+
+from core.services import history
+from core.state import AppState, CallPhase, Connection
+from ui.design import icons
+from ui.shell.widgets import (
+    BatteryGlyph, IconButton, SignalBars, StatusDot, label, palette, polish,
+)
+
+NAV = [("contacts", "Contacts", "users", "Ctrl+1"),
+       ("favorites", "Favorites", "star", "Ctrl+2"),
+       ("recents", "Recents", "clock", "Ctrl+3"),
+       ("dialer", "Dialer", "keypad", "Ctrl+4")]
+NAV_BOTTOM = [("settings", "Settings", "settings", "Ctrl+5"),
+              ("diagnostics", "Diagnostics", "pulse", "Ctrl+6")]
+
+FULL_W = 232
+RAIL_W = 68
+
+
+class NavButton(QPushButton):
+    def __init__(self, key: str, text: str, icon_name: str, shortcut: str):
+        super().__init__(text)
+        self.key, self.full_text, self.icon_name = key, text, icon_name
+        self.setProperty("nav", True)
+        self.setCheckable(True)
+        self.setFocusPolicy(Qt.FocusPolicy.TabFocus)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(f"{text} ({shortcut})")
+        self.setAccessibleName(text)
+        self.setIconSize(QSize(20, 20))
+        self._badge = QLabel(self)
+        self._badge.setProperty("role", "badge")
+        self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._badge.hide()
+        self.retheme(palette())
+
+    def retheme(self, p):
+        self.setIcon(icons.icon(self.icon_name, p.text, 20))
+
+    def set_badge(self, n: int):
+        self._badge.setText(str(min(n, 99)))
+        self._badge.setVisible(n > 0)
+        self._badge.adjustSize()
+        self._place_badge()
+
+    def set_compact(self, compact: bool):
+        self.setText("" if compact else self.full_text)
+        self.setStyleSheet("text-align: center; padding: 0;" if compact else "")
+        self._place_badge()
+
+    def _place_badge(self):
+        b = self._badge
+        w = max(18, b.sizeHint().width())
+        b.resize(w, 18)
+        if self.text():
+            b.move(self.width() - w - 10, (self.height() - 18) // 2)
+        else:
+            b.move(self.width() - w - 4, 2)
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._place_badge()
+
+
+class DeviceCard(QFrame):
+    connect_clicked = pyqtSignal()
+
+    def __init__(self, state: AppState, parent=None):
+        super().__init__(parent)
+        self.state = state
+        self.setObjectName("DeviceCard")
+        v = QVBoxLayout(self)
+        v.setContentsMargins(14, 12, 14, 12)
+        v.setSpacing(4)
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        self.dot = StatusDot()
+        self.name = label("No phone", "title")
+        self.name.setMinimumWidth(10)
+        top.addWidget(self.dot)
+        top.addWidget(self.name, 1)
+        v.addLayout(top)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.status = label("", "caption")
+        row.addWidget(self.status, 1)
+        self.signal = SignalBars()
+        self.battery = BatteryGlyph()
+        row.addWidget(self.signal)
+        row.addWidget(self.battery)
+        v.addLayout(row)
+        self.btn = QPushButton("Connect")
+        self.btn.setProperty("kind", "primary")
+        self.btn.clicked.connect(self.connect_clicked)
+        v.addWidget(self.btn)
+        self._compact = False
+        state.changed.connect(self._on_state)
+        self.refresh()
+
+    def _on_state(self, name):
+        if name in ("connection", "device_name", "phone", "devices", "codec"):
+            self.refresh()
+
+    def refresh(self):
+        st = self.state
+        c = st.connection
+        name = st.device_name or ("No phone" if not st.devices else st.devices[0].get("name", "Phone"))
+        fm = self.name.fontMetrics()
+        self.name.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 150))
+        self.name.setToolTip(name)
+        role, text = {
+            Connection.CONNECTED: ("success", "Connected"),
+            Connection.CONNECTING: ("warning", "Connecting…"),
+            Connection.DISCONNECTED: ("text_muted", "Not connected"),
+            Connection.BT_OFF: ("danger", "Bluetooth is off"),
+        }[c]
+        if c == Connection.CONNECTED and st.codec == 2:
+            text = "Connected · HD voice"
+        self.dot.set_role(role)
+        self.status.setText(text)
+        self.signal.set_level(st.phone.signal if c == Connection.CONNECTED else None)
+        self.battery.set_level(st.phone.battery if c == Connection.CONNECTED else None)
+        self.btn.setVisible(c == Connection.DISCONNECTED and bool(st.devices) and not self._compact)
+        self.setToolTip(f"{name} — {text}")
+
+    def set_compact(self, compact: bool):
+        self._compact = compact
+        for w in (self.name, self.status, self.signal, self.battery):
+            w.setVisible(not compact)
+        self.layout().setContentsMargins(*((10, 10, 10, 10) if compact else (14, 12, 14, 12)))
+        self.refresh()
+        if compact:
+            self.signal.hide()
+            self.battery.hide()
+
+
+class CallBar(QFrame):
+    """Shown in the sidebar while on a call and viewing another page."""
+    clicked = pyqtSignal()
+
+    def __init__(self, state: AppState, parent=None):
+        super().__init__(parent)
+        self.state = state
+        self.setObjectName("CallBar")
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("Return to call")
+        h = QHBoxLayout(self)
+        h.setContentsMargins(12, 8, 12, 8)
+        h.setSpacing(8)
+        self.icon = QLabel()
+        self.text = QLabel("")
+        h.addWidget(self.icon)
+        h.addWidget(self.text, 1)
+        self._t = QTimer(self, interval=1000)
+        self._t.timeout.connect(self.refresh)
+        self._compact = False
+        self.retheme(palette())
+
+    def retheme(self, p):
+        self.icon.setPixmap(icons.pixmap("phone-filled", p.on_solid, 16))
+
+    def set_compact(self, compact: bool):
+        self._compact = compact
+        self.text.setVisible(not compact)
+
+    def refresh(self):
+        c = self.state.call
+        if c.phase == CallPhase.ACTIVE:
+            self.text.setText(f"On call · {history.format_timer(c.duration())}")
+        elif c.phase == CallPhase.DIALING:
+            self.text.setText("Calling…")
+        else:
+            self.text.setText("Incoming call")
+
+    def showEvent(self, e):
+        self.refresh()
+        self._t.start()
+        super().showEvent(e)
+
+    def hideEvent(self, e):
+        self._t.stop()
+        super().hideEvent(e)
+
+    def mouseReleaseEvent(self, e):
+        self.clicked.emit()
+
+
+class Sidebar(QWidget):
+    navigate = pyqtSignal(str)
+    connect_clicked = pyqtSignal()
+    return_to_call = pyqtSignal()
+
+    def __init__(self, state: AppState, parent=None):
+        super().__init__(parent)
+        self.setObjectName("Sidebar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.state = state
+        v = QVBoxLayout(self)
+        v.setContentsMargins(12, 14, 12, 14)
+        v.setSpacing(4)
+        self.card = DeviceCard(state)
+        self.card.connect_clicked.connect(self.connect_clicked)
+        v.addWidget(self.card)
+        v.addSpacing(8)
+        self.callbar = CallBar(state)
+        self.callbar.clicked.connect(self.return_to_call)
+        self.callbar.hide()
+        v.addWidget(self.callbar)
+        v.addSpacing(4)
+        self.group = QButtonGroup(self)
+        self.group.setExclusive(True)
+        self.buttons: dict[str, NavButton] = {}
+        for key, text, ic, sc in NAV:
+            b = self._add(key, text, ic, sc)
+            v.addWidget(b)
+        v.addStretch(1)
+        for key, text, ic, sc in NAV_BOTTOM:
+            v.addWidget(self._add(key, text, ic, sc))
+        self.setFixedWidth(FULL_W)
+        state.changed.connect(lambda n: n == "missed_calls" and
+                              self.buttons["recents"].set_badge(state.missed_calls))
+
+    def _add(self, key, text, ic, sc) -> NavButton:
+        b = NavButton(key, text, ic, sc)
+        b.clicked.connect(lambda _=False, k=key: self.navigate.emit(k))
+        self.group.addButton(b)
+        self.buttons[key] = b
+        return b
+
+    def select(self, key: str):
+        b = self.buttons.get(key)
+        if b:
+            b.setChecked(True)
+        else:
+            self.group.setExclusive(False)
+            for x in self.buttons.values():
+                x.setChecked(False)
+            self.group.setExclusive(True)
+
+    def set_compact(self, compact: bool):
+        self.setFixedWidth(RAIL_W if compact else FULL_W)
+        m = (8, 12, 8, 12) if compact else (12, 14, 12, 14)
+        self.layout().setContentsMargins(*m)
+        for b in self.buttons.values():
+            b.set_compact(compact)
+        self.card.set_compact(compact)
+        self.callbar.set_compact(compact)

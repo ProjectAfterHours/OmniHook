@@ -1934,6 +1934,9 @@ class MainWindow(QMainWindow):
             self._device_combo.setCurrentIndex(restore_idx)
         self._device_combo.blockSignals(False)
 
+    def refresh_contacts(self):
+        self._contacts_widget.refresh()
+
     def refresh_call_log(self):
         # Skip re-render if the Call Log tab is not currently visible
         call_log_idx = next(

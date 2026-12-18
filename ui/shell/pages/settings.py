@@ -1,0 +1,335 @@
+"""Settings: phone, calling, audio, appearance, about."""
+from __future__ import annotations
+
+from PyQt6.QtCore import QProcess, Qt, QTimer
+from PyQt6.QtWidgets import (
+    QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QProgressBar, QPushButton, QScrollArea,
+    QSlider, QVBoxLayout, QWidget,
+)
+
+from core.dialing import region_choices
+from core.services import audio_devices as ad
+from core.services import desktop
+from core.state import Connection
+from core.version import __version__
+from ui.shell.context import ShellContext
+from ui.shell.widgets import Card, PageHeader, Switch, form_row, hline, label, page_layout
+
+
+def _slider(lo: int, hi: int, value: int) -> QSlider:
+    s = QSlider(Qt.Orientation.Horizontal)
+    s.setRange(lo, hi)
+    s.setValue(value)
+    s.setFixedWidth(220)
+    return s
+
+
+class SettingsPage(QWidget):
+    def __init__(self, ctx: ShellContext, parent=None):
+        super().__init__(parent)
+        self.ctx = ctx
+        outer = page_layout(self, margins=(28, 22, 12, 0))
+        outer.addWidget(PageHeader("Settings"))
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        host = QWidget()
+        self._col = QVBoxLayout(host)
+        self._col.setContentsMargins(0, 0, 16, 24)
+        self._col.setSpacing(16)
+        scroll.setWidget(host)
+        outer.addWidget(scroll, 1)
+
+        self._build_phone()
+        self._build_calling()
+        self._build_audio()
+        self._build_appearance()
+        self._build_about()
+        self._col.addStretch(1)
+
+        ctx.state.changed.connect(self._on_state)
+        for f in ("connection", "devices", "sync", "audio", "region", "notifications_muted"):
+            self._on_state(f)
+
+    # ── Phone ────────────────────────────────────────────────────────────────
+    def _build_phone(self):
+        c = Card("Phone", "HandsFree connects to your phone like a car kit. "
+                          "Pair the phone in GNOME Settings › Bluetooth first.")
+        self._bt = Switch()
+        self._bt.setAccessibleName("Bluetooth")
+        self._bt.toggled.connect(lambda on: self.ctx.command("bt_power", on))
+        c.body.addWidget(form_row("Bluetooth", self._bt, "Turn the computer's Bluetooth on or off"))
+        c.body.addWidget(hline())
+
+        self._device = QComboBox()
+        self._device.setMinimumWidth(240)
+        self._device.setAccessibleName("Phone")
+        row = QWidget()
+        h = QHBoxLayout(row)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        h.addWidget(self._device)
+        self._connect = QPushButton("Connect")
+        self._connect.setProperty("kind", "primary")
+        self._connect.clicked.connect(self._on_connect)
+        h.addWidget(self._connect)
+        c.body.addWidget(form_row("Phone", row))
+        self._conn_status = label("", "caption")
+        c.body.addWidget(self._conn_status)
+        c.body.addWidget(hline())
+
+        self._sync_btn = QPushButton("Sync now")
+        self._sync_btn.clicked.connect(lambda: self.ctx.command("sync"))
+        self._sync_lbl = label("", "caption")
+        sync_row = form_row("Contacts", self._sync_btn, "")
+        sync_row.layout().itemAt(0).layout().addWidget(self._sync_lbl)
+        c.body.addWidget(sync_row)
+        self._col.addWidget(c)
+
+    def _on_connect(self):
+        st = self.ctx.state
+        if st.connected and self._device.currentData() == st.device_path:
+            self.ctx.command("disconnect")
+        elif self._device.currentData():
+            self.ctx.command("connect", self._device.currentData())
+
+    # ── Calling ──────────────────────────────────────────────────────────────
+    def _build_calling(self):
+        c = Card("Calling")
+        self._region = QComboBox()
+        self._region.setEditable(True)
+        self._region.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+        self._region.completer().setFilterMode(Qt.MatchFlag.MatchContains)
+        self._region.completer().setCompletionMode(self._region.completer().CompletionMode.PopupCompletion)
+        self._region.setMinimumWidth(260)
+        self._region.setAccessibleName("Country or region")
+        self._region.addItem("Not set — dial exactly as typed", "")
+        for code, name, cc in region_choices():
+            self._region.addItem(f"{name}  (+{cc})", code)
+        self._region.activated.connect(self._on_region)
+        c.body.addWidget(form_row("Country or region", self._region,
+                                  "Used to understand numbers typed without a + country code"))
+        c.body.addWidget(hline())
+        self._mute_notif = Switch()
+        self._mute_notif.setAccessibleName("Silence incoming calls")
+        self._mute_notif.toggled.connect(lambda on: self.ctx.command("notifications_muted", on))
+        c.body.addWidget(form_row("Silence incoming calls", self._mute_notif,
+                                  "Calls still show, but HandsFree won't ring"))
+        self._col.addWidget(c)
+
+    def _on_region(self, idx: int):
+        code = self._region.itemData(idx)
+        if code:
+            self.ctx.command("region", code)
+
+    # ── Audio ────────────────────────────────────────────────────────────────
+    def _build_audio(self):
+        c = Card("Audio")
+        self._out = QComboBox()
+        self._out.setMinimumWidth(260)
+        self._out.setAccessibleName("Speaker")
+        self._out.activated.connect(lambda i: self.ctx.command("audio_output", self._out.itemData(i)))
+        test = QPushButton("Test")
+        test.clicked.connect(lambda: ad.play_test_tone(self._out.currentData() or ""))
+        out_row = QWidget()
+        oh = QHBoxLayout(out_row)
+        oh.setContentsMargins(0, 0, 0, 0)
+        oh.setSpacing(8)
+        oh.addWidget(self._out)
+        oh.addWidget(test)
+        c.body.addWidget(form_row("Speaker", out_row))
+
+        self._in = QComboBox()
+        self._in.setMinimumWidth(260)
+        self._in.setAccessibleName("Microphone")
+        self._in.activated.connect(lambda i: self.ctx.command("audio_input", self._in.itemData(i)))
+        self._mic_btn = QPushButton("Test")
+        self._mic_btn.setCheckable(True)
+        self._mic_btn.toggled.connect(self._mic_test)
+        in_row = QWidget()
+        ih = QHBoxLayout(in_row)
+        ih.setContentsMargins(0, 0, 0, 0)
+        ih.setSpacing(8)
+        ih.addWidget(self._in)
+        ih.addWidget(self._mic_btn)
+        c.body.addWidget(form_row("Microphone", in_row))
+        self._meter = QProgressBar()
+        self._meter.setRange(0, 100)
+        self._meter.setTextVisible(False)
+        self._meter.setVisible(False)
+        c.body.addWidget(self._meter)
+        self._mic_proc = None
+        self._mic_timer = QTimer(self, singleShot=True, interval=8000)
+        self._mic_timer.timeout.connect(lambda: self._mic_btn.setChecked(False))
+
+        c.body.addWidget(hline())
+        a = self.ctx.state.audio
+        self._vol = _slider(0, 100, a.volume)
+        self._vol.valueChanged.connect(lambda v: self.ctx.command("volume", v))
+        c.body.addWidget(form_row("Call volume", self._vol))
+        self._ring = _slider(0, 100, a.ring_volume)
+        self._ring.valueChanged.connect(lambda v: self.ctx.command("ring_volume", v))
+        c.body.addWidget(form_row("Ringtone volume", self._ring))
+        self._mic = _slider(0, 150, a.mic_sensitivity)
+        self._mic.valueChanged.connect(lambda v: self.ctx.command("mic_sensitivity", v))
+        c.body.addWidget(form_row("Microphone level", self._mic, "Applied when a call starts"))
+        c.body.addWidget(hline())
+        self._ec = Switch()
+        self._ec.setAccessibleName("Echo cancellation")
+        self._ec.setChecked(bool(getattr(self.ctx.cfg.audio, "echo_cancel", True)))
+        self._ec.toggled.connect(lambda on: self.ctx.command("echo_cancel", on))
+        c.body.addWidget(form_row("Echo cancellation", self._ec,
+                                  "Stops the caller hearing themselves when you use speakers. "
+                                  "Takes effect on the next call."))
+        self._col.addWidget(c)
+        self.reload_audio_devices()
+
+    def reload_audio_devices(self):
+        a = self.ctx.state.audio
+        for combo, devs, cur in ((self._out, ad.list_outputs(), a.output),
+                                 (self._in, ad.list_inputs(), a.input)):
+            combo.blockSignals(True)
+            combo.clear()
+            for d in devs:
+                combo.addItem(d.description, d.name)
+            if cur and combo.findData(cur) < 0:
+                combo.addItem(f"{cur} (not available)", cur)
+            combo.setCurrentIndex(max(0, combo.findData(cur)))
+            combo.blockSignals(False)
+
+    def _mic_test(self, on: bool):
+        if on:
+            self._mic_btn.setText("Stop")
+            self._meter.setVisible(True)
+            self._mic_proc = QProcess(self)
+            args = ["--record", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
+                    "--latency-msec=50"]
+            if self._in.currentData():
+                args.append(f"--device={self._in.currentData()}")
+            self._mic_proc.readyReadStandardOutput.connect(self._mic_read)
+            self._mic_proc.start("pacat", args)
+            self._mic_timer.start()
+        else:
+            self._mic_btn.setText("Test")
+            self._meter.setVisible(False)
+            self._mic_timer.stop()
+            if self._mic_proc:
+                self._mic_proc.kill()
+                self._mic_proc.waitForFinished(500)
+                self._mic_proc = None
+
+    def _mic_read(self):
+        if self._mic_proc:
+            data = bytes(self._mic_proc.readAllStandardOutput())
+            self._meter.setValue(int(ad.rms_level(data[-3200:]) * 100))
+
+    # ── Appearance ───────────────────────────────────────────────────────────
+    def _build_appearance(self):
+        c = Card("Appearance and startup")
+        seg = QWidget()
+        sh = QHBoxLayout(seg)
+        sh.setContentsMargins(0, 0, 0, 0)
+        sh.setSpacing(6)
+        self._theme = QButtonGroup(self)
+        mode = self.ctx.command("get_theme_mode") or "system"
+        for i, (key, text) in enumerate((("system", "System"), ("light", "Light"), ("dark", "Dark"))):
+            b = QPushButton(text)
+            b.setProperty("kind", "chip")
+            b.setCheckable(True)
+            b.setChecked(key == mode)
+            b.setProperty("mode", key)
+            self._theme.addButton(b, i)
+            sh.addWidget(b)
+        self._theme.buttonClicked.connect(lambda b: self.ctx.command("theme_mode", b.property("mode")))
+        c.body.addWidget(form_row("Theme", seg, "System follows GNOME's light/dark style"))
+        c.body.addWidget(hline())
+        self._login = Switch()
+        self._login.setAccessibleName("Launch at login")
+        self._login.setChecked(desktop.autostart_enabled())
+        self._login.toggled.connect(lambda on: self.ctx.command("autostart", on))
+        c.body.addWidget(form_row("Launch at login", self._login, "Starts in the background, ready for calls"))
+        self._col.addWidget(c)
+
+    # ── About ────────────────────────────────────────────────────────────────
+    def _build_about(self):
+        c = Card("About")
+        c.body.addWidget(label(f"HandsFree {__version__}", "title"))
+        c.body.addWidget(label(
+            "Based on HandsFree for Linux by Pavel Tarlev, released under the MIT License. "
+            "Phone number handling uses Google's libphonenumber (via the phonenumbers package, "
+            "Apache License 2.0).", "muted", wrap=True))
+        self._col.addWidget(c)
+
+    # ── State ────────────────────────────────────────────────────────────────
+    def _on_state(self, name: str):
+        st = self.ctx.state
+        if name in ("devices", "connection"):
+            cur = self._device.currentData()
+            self._device.blockSignals(True)
+            self._device.clear()
+            for d in st.devices:
+                text = d.get("name") or d.get("address", "")
+                if d.get("offline"):
+                    text += "  (not nearby)"
+                self._device.addItem(text, d.get("path"))
+            if not st.devices:
+                self._device.addItem("No paired phones", None)
+            pick = st.device_path if st.connected else cur
+            i = self._device.findData(pick)
+            self._device.setCurrentIndex(max(0, i))
+            self._device.blockSignals(False)
+
+            self._bt.blockSignals(True)
+            self._bt.setChecked(st.connection != Connection.BT_OFF)
+            self._bt.blockSignals(False)
+            self._device.setEnabled(st.connection != Connection.BT_OFF)
+            if st.connection == Connection.CONNECTED:
+                self._connect.setText("Disconnect")
+                self._connect.setProperty("kind", "")
+                self._conn_status.setText(f"Connected to {st.device_name}")
+            elif st.connection == Connection.CONNECTING:
+                self._connect.setText("Connecting…")
+                self._conn_status.setText(f"Connecting to {st.device_name}…")
+            elif st.connection == Connection.BT_OFF:
+                self._connect.setText("Connect")
+                self._conn_status.setText("Bluetooth is off")
+            else:
+                self._connect.setText("Connect")
+                self._connect.setProperty("kind", "primary")
+                self._conn_status.setText("Not connected")
+            self._connect.setEnabled(st.connection not in (Connection.CONNECTING, Connection.BT_OFF)
+                                     and bool(st.devices))
+            self._connect.style().unpolish(self._connect)
+            self._connect.style().polish(self._connect)
+            self._sync_btn.setEnabled(st.connected and not st.sync.running)
+        if name == "sync":
+            s = st.sync
+            if s.running:
+                self._sync_lbl.setText("Syncing…")
+            elif s.last_error:
+                self._sync_lbl.setText(f"Last sync failed: {s.last_error}")
+            elif s.total:
+                self._sync_lbl.setText(f"{s.total} contacts")
+            else:
+                self._sync_lbl.setText("Synced from your phone when it connects")
+            self._sync_btn.setEnabled(st.connected and not s.running)
+        if name == "region":
+            self._region.setCurrentIndex(max(0, self._region.findData(st.region)))
+        if name == "audio":
+            a = st.audio
+            for s, v in ((self._vol, a.volume), (self._ring, a.ring_volume), (self._mic, a.mic_sensitivity)):
+                if s.value() != v and not s.isSliderDown():
+                    s.blockSignals(True)
+                    s.setValue(v)
+                    s.blockSignals(False)
+        if name == "notifications_muted":
+            self._mute_notif.blockSignals(True)
+            self._mute_notif.setChecked(st.notifications_muted)
+            self._mute_notif.blockSignals(False)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self.reload_audio_devices()
+
+    def hideEvent(self, e):
+        self._mic_btn.setChecked(False)
+        super().hideEvent(e)
