@@ -6,14 +6,21 @@ Audio flow during a call (direct pacat path, no pipe modules or loopbacks):
   input_source (mic) → pacat --record → SCOBridge._tx_loop → Phone (SCO)
 
 If no specific call device is configured, pacat uses the system default.
+
+SCO link: while a phone is connected we keep a SCOListener open so the phone
+can open the audio link itself right after +BCS codec selection (required for
+mSBC wideband).  If the phone has not opened it by the time the call is
+active, we fall back to connecting it ourselves.
 """
 from __future__ import annotations
 
 import logging
+import os
 import subprocess
+import threading
 from typing import Optional
 
-from audio.sco_bridge import SCOBridge
+from audio.sco_bridge import SCOBridge, SCOListener, _addr_from_device_path
 
 logger = logging.getLogger(__name__)
 
@@ -37,17 +44,91 @@ class AudioManager:
         self._adapter_addr: str = ""
         self._dbus_bus = None
 
+        # Codec most recently selected by the phone via +BCS
+        self._codec: int = self.CODEC_CVSD
+        # Phone-initiated SCO link accepted before the call went active
+        self._lock = threading.Lock()
+        self._pending_fd: int = -1
+        self._pending_codec: int = self.CODEC_CVSD
+        self._pending_evt = threading.Event()
+        self._call_wanted = False
+        self._listener = SCOListener(self._on_sco_accepted, lambda: self._codec)
+
     # ── Configuration (called by HandsFreeApp) ────────────────────────────────
 
     def set_call_context(self, device_path: str, adapter_addr: str, bus):
         self._device_path  = device_path
         self._adapter_addr = adapter_addr
         self._dbus_bus     = bus
+        remote = _addr_from_device_path(device_path)
+        if remote:
+            self._listener.start(adapter_addr, remote)
+
+    def clear_call_context(self):
+        """Phone disconnected — stop listening and release any audio link."""
+        self._listener.stop()
+        self.on_call_ended()
+        self._drop_pending()
+
+    def set_codec(self, codec: int):
+        """Record the codec chosen by the phone (+BCS). Called from the SLC thread."""
+        self._codec = codec
+
+    # ── Phone-initiated SCO ───────────────────────────────────────────────────
+
+    def _on_sco_accepted(self, fd: int, codec: int):
+        with self._lock:
+            if self._call_wanted:
+                start_now = True
+            else:
+                # Call not active yet (e.g. phone opened audio while alerting).
+                # Hold the link; on_call_started will use it.
+                self._close_pending_locked()
+                self._pending_fd, self._pending_codec = fd, codec
+                self._pending_evt.set()
+                start_now = False
+        if start_now:
+            # Mid-call (re)open, e.g. audio moved back from the handset or the
+            # phone switched codec. Replace whatever was running.
+            self._start_fd(fd, codec)
+
+    def _take_pending(self) -> tuple[int, int]:
+        with self._lock:
+            fd, codec = self._pending_fd, self._pending_codec
+            self._pending_fd = -1
+            self._pending_evt.clear()
+            return fd, codec
+
+    def _close_pending_locked(self):
+        if self._pending_fd >= 0:
+            try:
+                os.close(self._pending_fd)
+            except OSError:
+                pass
+        self._pending_fd = -1
+        self._pending_evt.clear()
+
+    def _drop_pending(self):
+        with self._lock:
+            self._close_pending_locked()
+
+    def _start_fd(self, fd: int, codec: int) -> bool:
+        ok = self._bridge.start_with_fd(
+            fd, codec, self._call_output_sink, self._call_input_source,
+        )
+        if ok:
+            self._active = True
+            self._apply_volume()
+        return ok
 
     def set_call_devices(self, output_sink: str, input_source: str):
         """Set which audio devices to use during calls."""
         self._call_output_sink  = output_sink
         self._call_input_source = input_source
+
+    def set_echo_cancel(self, enabled: bool):
+        """Route call audio through PipeWire's WebRTC echo canceller."""
+        self._bridge.echo_cancel = bool(enabled)
 
     def set_call_volume(self, pct: int):
         """Set call volume (0-100). Applied immediately if a call is active."""
@@ -72,6 +153,20 @@ class AudioManager:
             logger.error("No device path set — cannot start SCO bridge")
             return
 
+        with self._lock:
+            self._call_wanted = True
+
+        # Preferred: the link the phone opened itself (wait briefly for it).
+        if self._pending_evt.wait(timeout=3.0):
+            fd, pcodec = self._take_pending()
+            if fd >= 0:
+                logger.info("Using phone-initiated SCO link")
+                if self._start_fd(fd, pcodec):
+                    return
+        if self._bridge.is_running:
+            return   # accepted while we were waiting
+
+        logger.info("Phone did not open SCO — connecting from our side")
         try:
             ok = self._bridge.start(
                 device_path=self._device_path,
@@ -95,6 +190,9 @@ class AudioManager:
             logger.error("SCO bridge failed to start")
 
     def on_call_ended(self):
+        with self._lock:
+            self._call_wanted = False
+            self._close_pending_locked()
         if not self._active:
             return
         logger.info("SCO audio: stopping")

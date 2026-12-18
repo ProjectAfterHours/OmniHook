@@ -243,6 +243,7 @@ class HandsFreeApp(QObject):
                 self._reconnect_timer = None
 
     def _cb_disconnected(self, device_path: str):
+        self._audio.clear_call_context()
         self._bridge.sig_disconnected.emit(device_path)
 
     def _cb_ring(self, number: str):
@@ -259,6 +260,9 @@ class HandsFreeApp(QObject):
         self._bridge.sig_call_ended.emit()
 
     def _cb_codec(self, codec: int):
+        # Set synchronously: the phone opens SCO right after +BCS, and the
+        # SCO listener must answer with the matching voice setting.
+        self._audio.set_codec(codec)
         self._bridge.sig_codec.emit(codec)
 
     def _cb_dial_error(self):
@@ -544,6 +548,7 @@ class HandsFreeApp(QObject):
 
     def _apply_saved_audio_settings(self):
         """Push config values into AudioManager and the Settings UI dropdowns."""
+        self._audio.set_echo_cancel(self._cfg.audio.echo_cancel)
         self._audio.set_call_devices(
             self._cfg.audio.call_output_device,
             self._cfg.audio.call_input_device,

@@ -321,10 +321,11 @@ class SLCConnection:
         elif event.kind == "bcs":
             codec = event.params.get("codec", AT.CODEC_CVSD)
             logger.info("Codec selected: %s", "mSBC" if codec == AT.CODEC_MSBC else "CVSD")
-            # Confirm codec selection
-            self._send(AT.cmd_bcs_confirm(codec))
+            # Record the codec before confirming: the phone sets up SCO as
+            # soon as it sees AT+BCS, and the listener needs to know it.
             if self._on_codec_negotiated:
                 self._on_codec_negotiated(codec)
+            self._send(AT.cmd_bcs_confirm(codec))
 
         elif event.kind == "ok" and self._dialing:
             self._dialing = False  # ATD accepted

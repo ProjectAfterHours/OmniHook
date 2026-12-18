@@ -37,6 +37,7 @@ class AudioConfig:
     call_volume: int = 80          # 0-100 %
     ring_volume: int = 80          # 0-100 %
     mic_sensitivity: int = 80      # 0-100 % — pactl source volume during calls
+    echo_cancel: bool = True       # WebRTC echo cancellation (speakers → mic)
 
 
 @dataclass
@@ -118,6 +119,7 @@ class Config:
         self.audio.call_input_device  = au.get("call_input_device",  self.audio.call_input_device)
         self.audio.call_volume        = au.get("call_volume",        self.audio.call_volume)
         self.audio.ring_volume        = au.get("ring_volume",        self.audio.ring_volume)
+        self.audio.echo_cancel        = bool(au.get("echo_cancel",   self.audio.echo_cancel))
         self.audio.mic_sensitivity    = au.get("mic_sensitivity",    self.audio.mic_sensitivity)
 
         pb = data.get("pbap", {})
@@ -157,6 +159,8 @@ call_input_device  = ""    # source — your microphone during a call
 call_volume = 80           # 0-100 %
 ring_volume = 80           # 0-100 %
 mic_sensitivity = 80       # 0-100 % (150 = +50 % boost)
+# Cancel speaker sound picked up by the mic (needed for speakers + desk mic)
+echo_cancel = true
 
 [pbap]
 sync_on_connect = true
