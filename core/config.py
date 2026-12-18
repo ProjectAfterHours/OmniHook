@@ -58,8 +58,17 @@ class VoIPConfig:
 
 @dataclass
 class DialConfig:
-    country_code: str = ""        # e.g. "359" for Bulgaria — auto-prepends to local numbers
-    strip_leading_zero: bool = True   # 0899… → +359899…
+    # ISO 3166 region ("US", "BG", "GB"…) used to interpret national numbers.
+    # Empty = not chosen yet: the app asks on first run (suggesting the OS
+    # locale) and, until then, dials numbers exactly as typed.
+    region: str = ""
+    # True when region was migrated from the legacy country_code setting and
+    # that value was the old shipped default ("359"), so it may never have
+    # been the user's choice — the app asks the user to confirm it.
+    region_needs_confirmation: bool = False
+    # Legacy (≤ v1.2.6). Read only for migration; no longer used for dialing.
+    country_code: str = ""
+    strip_leading_zero: bool = True
 
 
 @dataclass
@@ -132,8 +141,10 @@ class Config:
         self.voip.process_names = vo.get("process_names", self.voip.process_names)
 
         di = data.get("dial", {})
-        self.dial.country_code = di.get("country_code", self.dial.country_code)
+        self.dial.country_code = str(di.get("country_code", self.dial.country_code) or "")
         self.dial.strip_leading_zero = di.get("strip_leading_zero", self.dial.strip_leading_zero)
+        self.dial.region = str(di.get("region", "") or "").upper()
+        self._migrate_dial_region()
 
         ui = data.get("ui", {})
         self.ui.show_main_window_on_start = ui.get("show_main_window_on_start", self.ui.show_main_window_on_start)
@@ -172,17 +183,37 @@ poll_interval_seconds = 2
 process_names = ["zoom", "teams", "webex", "slack", "discord", "skype"]
 
 [dial]
-# Your country code WITHOUT leading +  (e.g. "359" for Bulgaria, "44" for UK, "1" for US)
-# Leave empty to dial numbers exactly as typed.
-country_code = "359"
-# If true, a leading 0 is stripped before adding country code (0899… → +359899…)
-strip_leading_zero = true
+# Your country/region as a two-letter code (e.g. "US", "CA", "GB", "BG").
+# Used to understand numbers typed without a +country code. Chosen on first
+# run; leave empty to dial numbers exactly as typed.
+region = ""
 
 [ui]
 show_main_window_on_start = false
 call_popup_timeout_seconds = 30
 """)
         logger.info("Default config written to %s", CONFIG_FILE)
+
+    def _migrate_dial_region(self):
+        """Derive [dial] region from the legacy country_code setting (≤ v1.2.6)."""
+        from core.dialing import is_valid_region, region_from_country_code
+        if is_valid_region(self.dial.region):
+            return
+        self.dial.region = ""
+        legacy = region_from_country_code(self.dial.country_code) if self.dial.country_code else None
+        if legacy:
+            self.dial.region = legacy
+            # "359" was written by the old default template whether or not the
+            # user is in Bulgaria; keep it, but ask the user to confirm.
+            self.dial.region_needs_confirmation = (self.dial.country_code.strip() == "359")
+            logger.info("Migrated dial country_code=%s → region=%s%s", self.dial.country_code,
+                        legacy, " (needs confirmation)" if self.dial.region_needs_confirmation else "")
+
+    def save_dial_region(self, region: str):
+        """Persist the user's region choice to [dial] region in config.toml."""
+        self.dial.region = region.upper()
+        self.dial.region_needs_confirmation = False
+        set_config_value("dial", "region", self.dial.region)
 
     def remember_device(self, path: str, name: str, address: str):
         """Add or update a device in the known_devices list and persist it."""
@@ -215,6 +246,39 @@ call_popup_timeout_seconds = 30
 
 
 # ── Simple key/value preferences (runtime-mutable, not in config.toml) ────────
+
+def set_config_value(section: str, key: str, value) -> None:
+    """Set key = value inside [section] of config.toml, preserving everything else.
+
+    Only the named section is touched; the line is replaced if present there,
+    otherwise appended to the section (the section is created if missing).
+    """
+    import re
+    if isinstance(value, bool):
+        rendered = "true" if value else "false"
+    elif isinstance(value, (int, float)):
+        rendered = str(value)
+    else:
+        rendered = '"' + str(value).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    line = f"{key} = {rendered}"
+    text = CONFIG_FILE.read_text() if CONFIG_FILE.exists() else ""
+    sec = re.search(rf"^\[{re.escape(section)}\][ \t]*$", text, re.MULTILINE)
+    if not sec:
+        text = text.rstrip("\n") + f"\n\n[{section}]\n{line}\n"
+    else:
+        start = sec.end()
+        nxt = re.search(r"^\[", text[start:], re.MULTILINE)
+        end = start + nxt.start() if nxt else len(text)
+        body = text[start:end]
+        pat = re.compile(rf"^{re.escape(key)}[ \t]*=.*$", re.MULTILINE)
+        if pat.search(body):
+            body = pat.sub(lambda _m: line, body, count=1)
+        else:
+            body = body.rstrip("\n") + f"\n{line}\n" + ("\n" if nxt else "")
+        text = text[:start] + body + text[end:]
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_FILE.write_text(text)
+
 
 _PREFS_FILE = CONFIG_DIR / "prefs.json"
 

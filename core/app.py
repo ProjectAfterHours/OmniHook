@@ -95,6 +95,10 @@ class HandsFreeApp(QObject):
         if self._cfg.ui.show_main_window_on_start:
             self._window.show()
 
+        if not self._cfg.dial.region or self._cfg.dial.region_needs_confirmation:
+            from PyQt6.QtCore import QTimer
+            QTimer.singleShot(800, self._ask_region)
+
         self._tray.show_notification(
             "HandsFree ready",
             "Waiting for Bluetooth connection…",
@@ -589,6 +593,16 @@ class HandsFreeApp(QObject):
         except Exception as e:
             logger.warning("Could not save audio config: %s", e)
 
+    def _ask_region(self):
+        """First run (or unconfirmed legacy default): ask the user for their region."""
+        from core.dialing import suggest_region
+        from ui.region_dialog import RegionDialog
+        current = self._cfg.dial.region or suggest_region() or ""
+        dlg = RegionDialog(current, migrated=self._cfg.dial.region_needs_confirmation)
+        if dlg.exec() and dlg.region:
+            self._cfg.save_dial_region(dlg.region)
+            logger.info("Dial region set to %s", dlg.region)
+
     @pyqtSlot()
     def _on_voip_started(self):
         logger.info("VoIP call detected — HFP suppressed")
@@ -690,19 +704,16 @@ class HandsFreeApp(QObject):
         self._tray.set_in_call(number)
 
     def _format_dial_number(self, number: str) -> str:
+        """Normalise user input for dialing using the configured region.
+
+        See core/dialing.py: E.164 for ordinary numbers; emergency numbers,
+        short codes and * / # service codes are sent exactly as typed.
         """
-        Apply country code expansion so the user never has to type +359.
-        e.g. "0899123456" → "+359899123456" when country_code = "359"
-        """
-        import re
-        # Strip spaces, dashes, parentheses — keep +, digits, *, #
-        number = re.sub(r"[\s\-\(\)]", "", number)
-        if number.startswith("+") or not self._cfg.dial.country_code:
-            return number
-        # Strip one leading zero before adding country code
-        if self._cfg.dial.strip_leading_zero and number.startswith("0"):
-            number = number[1:]
-        return f"+{self._cfg.dial.country_code}{number}"
+        from core.dialing import prepare_dial
+        plan = prepare_dial(number, self._cfg.dial.region)
+        if plan.kind != "e164":
+            logger.debug("Dial plan: %s (%s)", plan.number, plan.kind)
+        return plan.number
 
     @pyqtSlot()
     def _trigger_pbap_sync(self):
