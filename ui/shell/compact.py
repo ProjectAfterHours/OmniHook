@@ -133,6 +133,8 @@ class CompactWindow(QWidget):
         self._restore()
         self._fit_suggestions()
         self.set_keep_above(bool(getattr(ctx.cfg.ui, "compact_on_top", False)))
+        self._shortcut("Ctrl+Shift+V",
+                       lambda: not self.ctx.state.in_call and self.entry.start_voice())
 
     def _shortcut(self, seq, fn):
         s = QShortcut(QKeySequence(seq), self)

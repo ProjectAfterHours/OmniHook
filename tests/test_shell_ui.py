@@ -838,3 +838,49 @@ def test_conference_title(shell, qapp):
     assert w.compact.name.text() == "Conference call"
     publish_calls(st, '+CLCC: 1,0,0,0,0,"+13305550101",145')
     assert w.call_view._name.text() == "Alice Anders"
+
+
+def test_voice_chip_visible_only_with_provider_and_empty_field(shell, qapp):
+    from core.intelligence import VoiceState, registry
+    from PyQt6.QtCore import QObject, pyqtSignal
+
+    class Prov(QObject):
+        state_changed = pyqtSignal(object)
+        intent = pyqtSignal(object)
+        started = 0
+
+        def available(self):
+            return True
+
+        def start(self):
+            Prov.started += 1
+            self.state_changed.emit(VoiceState.LISTENING)
+
+        def cancel(self):
+            self.state_changed.emit(VoiceState.READY)
+
+    w, st, store, rec = shell
+    registry.set_voice_provider(None)                    # earlier tests may leave one
+    qapp.processEvents()
+    w.navigate("dialer")
+    e = w.pages["dialer"].entry
+    assert e.voice_chip.isHidden()
+    p = Prov()
+    registry.set_voice_provider(p)
+    try:
+        qapp.processEvents()
+        assert not e.voice.isHidden() and not e.voice_chip.isHidden()
+        assert e.voice_chip.text() == "Say a name or number"
+        e.set_number("330")
+        assert e.voice_chip.isHidden()                   # typing: chip goes away
+        e.set_number("")
+        e.voice_chip.click()
+        assert Prov.started == 1 and e.voice_chip.text() == "Listening… click to stop"
+        p.state_changed.emit(VoiceState.READY)
+        w.navigate("recents")
+        from PyQt6.QtTest import QTest
+        from PyQt6.QtCore import Qt
+        QTest.keyClick(w, Qt.Key.Key_V, Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier)
+        assert w.stack.currentWidget() is w.pages["dialer"] and Prov.started == 2
+    finally:
+        registry.set_voice_provider(None)

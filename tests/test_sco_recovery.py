@@ -132,3 +132,12 @@ def test_bridge_reports_link_lost_with_runtime(monkeypatch):
             break
         time.sleep(0.01)
     assert got and got[0][0] == "send failed" and 0.4 < got[0][1] < 2
+
+
+def test_fd_alive_true_for_open_socket_without_sco_options():
+    """A just-opened link may not report SCO options yet; it's still alive."""
+    a, b = socket.socketpair()
+    assert sb.sco_fd_alive(a.fileno())
+    b.sendall(b"x")                                      # readable data isn't an error
+    assert sb.sco_fd_alive(a.fileno())
+    a.close(); b.close()

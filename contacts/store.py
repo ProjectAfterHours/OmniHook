@@ -319,6 +319,13 @@ class ContactStore:
                 (direction, call_id),
             )
 
+    def update_call_number(self, call_id: int, number: str, contact_id: Optional[int]):
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE call_log SET number = ?, contact_id = ? WHERE id = ?",
+                (number, contact_id, call_id),
+            )
+
     def update_call_contact(self, call_id: int, contact_id: int):
         with self._lock, self._conn:
             self._conn.execute(

@@ -67,3 +67,38 @@ def test_redacts_number_readback():
     assert redact("your account ending in four five six seven eight") == "your account ending in …"
     o = opts("to confirm account one two three four five press one")
     assert "one two three" not in o["1"] and "…" in o["1"]
+
+
+# Transcripts from the offline end-to-end check (synthesized menus through the
+# small Vosk model), with its real mishearings.
+def test_misheard_keys_after_press():
+    t = ("thank you for calling north wind bonk please listen carefully on our options have changed "
+         "for account balances on brief and transaction press one to report that lost or stolen card "
+         "press two for mortgages and loans press free to speak with a representative press neo tokyo")
+    got = {o.key: o.label for o in parse_menu(t)}
+    assert got["1"].startswith("account balances")
+    assert got["2"] == "report that lost or stolen card"
+    assert got["3"] == "mortgages and loans"
+    assert got["0"] == "speak with a representative"
+
+
+def test_press_to_is_two_and_press_id_is_nine():
+    t = "for checking accounts press one for savings accounts pressed to return to the main menu press i'd"
+    got = {o.key: o.label for o in parse_menu(t)}
+    assert got == {"1": "checking accounts", "2": "savings accounts", "9": "return to the main menu"}
+
+
+def test_repeat_option_heard_as_ah():
+    opts = parse_menu("the options again press ah")
+    assert opts and opts[0].key == "*" and opts[0].repeat
+
+
+def test_hold_and_wait_with_mishearings():
+    h = analyse("all on our representative are currently assisting other dollars "
+                "your estimated wait time in five minutes")
+    assert h.on_hold and h.wait_minutes == 5
+
+
+def test_misheard_words_not_keys_outside_press():
+    # "free" and "ah" only count straight after a verb
+    assert [(o.key, o.label) for o in parse_menu("for a free quote press one")] == [("1", "a free quote")]

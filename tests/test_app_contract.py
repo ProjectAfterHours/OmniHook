@@ -525,3 +525,43 @@ class TestMultiCallController:
         assert app._calls.add_call("3305550101")
         assert app._hfp.dial.call_args[0][0] == "+13305550101"
         assert app._state.call == before
+
+
+class TestRepeatedRing:
+    """The phone repeats RING + caller ID every ~5 s for one incoming call."""
+
+    def _rows(self, app):
+        return [tuple(r) for r in app._store._conn.execute("SELECT number FROM call_log").fetchall()]
+
+    def test_repeat_ring_is_one_call(self, app):
+        app._on_ring("")                       # first RING before caller ID
+        app._on_ring("+13305550101")           # CLIP
+        app._on_ring("+13305550101")           # RING again
+        app._on_ring("+13305550101")
+        assert len(_Popup.instances) == 1 and not _Popup.instances[0].closed
+        app._ringer.start.assert_called_once()
+        rows = self._rows(app)
+        assert rows == [("+13305550101",)]     # one row, number filled in later
+        assert app._state.call.number == "+13305550101"
+        assert _Popup.instances[0].number == "+13305550101"
+
+    def test_phone_supplied_name_used_without_local_contact(self, app):
+        app._on_ring("")
+        app._on_call_event(DEV, "caller_name", {"number": "+19995550000", "name": "Pat Example"})
+        app._on_ring("+19995550000")
+        assert app._state.call.name == "Pat Example"
+        assert app._state.call.number == "+19995550000"
+        assert len(_Popup.instances) == 1
+
+    def test_local_contact_name_wins(self, app):
+        app._on_ring("+13305550101")
+        app._on_call_event(DEV, "caller_name", {"number": "+13305550101", "name": "Other Name"})
+        if app._state.call.contact_id:
+            assert app._state.call.name != "Other Name"
+
+    def test_new_call_after_previous_ended_still_rings(self, app):
+        app._on_ring("+13305550101")
+        app._on_call_ended()
+        app._on_ring("+12165550123")
+        assert len(_Popup.instances) == 2
+        assert app._ringer.start.call_count == 2

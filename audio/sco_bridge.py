@@ -1035,32 +1035,22 @@ def _shrink_playback_pipe(proc):
 def sco_fd_alive(fd: int) -> bool:
     """False if a connected SCO fd has already been closed by the phone/controller.
 
-    Checks for hang-up/error without reading or blocking, then that the socket
-    can still report its SCO options (a disconnected SCO socket can't).
+    Uses only the kernel's hang-up/error flags (no read, no blocking). Socket
+    options are NOT a usable signal: right after the phone opens a link they
+    can be unavailable on a perfectly good link (logged as mtu=?).
     """
     if fd < 0:
         return False
     try:
         p = select.poll()
-        p.register(fd, select.POLLIN | select.POLLERR | select.POLLHUP
-                   | getattr(select, "POLLRDHUP", 0))
+        bad = select.POLLERR | select.POLLHUP | select.POLLNVAL | getattr(select, "POLLRDHUP", 0)
+        p.register(fd, select.POLLIN | bad)
         for _fd, ev in p.poll(0):
-            if ev & (select.POLLERR | select.POLLHUP | select.POLLNVAL
-                     | getattr(select, "POLLRDHUP", 0)):
+            if ev & bad:
                 return False
     except (OSError, ValueError):
         return False
-    try:
-        s = socket.socket(fileno=os.dup(fd))
-    except OSError:
-        return False
-    try:
-        raw = s.getsockopt(_SOL_SCO, _SCO_OPTIONS, 2)
-        return isinstance(raw, (bytes, bytearray)) and len(raw) >= 2
-    except OSError:
-        return False
-    finally:
-        s.close()
+    return True
 
 
 def _sco_socket_mtu(sock) -> int:

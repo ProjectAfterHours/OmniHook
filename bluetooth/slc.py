@@ -407,6 +407,9 @@ class SLCConnection:
 
         elif event.kind == "clip":
             self._caller_number = event.params.get("number", "")
+            if event.params.get("name"):
+                self._call_event("caller_name", number=self._caller_number,
+                                 name=event.params["name"])
             logger.info("CLIP: %s", self._caller_number)
             # If ring already received, re-emit with the number now known
             if self._call_state == CallState.INCOMING and self._on_ring:

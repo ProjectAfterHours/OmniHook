@@ -99,3 +99,11 @@ def test_call_indicators_reported_as_events():
     slc, _ = make(on_call_event=lambda k, d: events.append((k, d)))
     slc._handle_ciev({"index": 3, "value": 1})
     assert events == [("ciev", {"name": "callheld", "value": 1})]
+
+
+def test_clip_with_phone_name_reports_caller_name():
+    events = []
+    slc, _ = make(on_call_event=lambda k, d: events.append((k, d)), on_ring=lambda n: None)
+    slc._call_state = CallState.INCOMING
+    slc._dispatch('+CLIP: "+13305550101",145,,,"Pat Example"')
+    assert ("caller_name", {"number": "+13305550101", "name": "Pat Example"}) in events

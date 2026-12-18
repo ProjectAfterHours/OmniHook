@@ -31,6 +31,7 @@ class IncomingCallWindow(QObject):
         super().__init__(parent)
         self.number = number
         self.contact = contact
+        self.name = ""                 # caller name sent by the phone, if no local contact
         self._nid = 0
         self._done = False
         self._timeout = QTimer(self, singleShot=True, interval=max(5, timeout_seconds) * 1000)
@@ -45,6 +46,8 @@ class IncomingCallWindow(QObject):
         region = host.ctx.state.region if host else ""
         if self.contact and self.contact.effective_name:
             return self.contact.effective_name
+        if self.name:
+            return self.name
         return dialing.format_for_display(self.number, region) or "Unknown caller"
 
     def show(self):
@@ -52,17 +55,33 @@ class IncomingCallWindow(QObject):
         if host:
             host.present_call()
         if self._notifier and self._notifier.available:
-            sub = ""
-            if self.contact and self.number:
-                region = host.ctx.state.region if host else ""
-                sub = dialing.format_for_display(self.number, region)
-            device = host.ctx.state.device_name if host else ""
-            body = " · ".join(x for x in (sub, f"via {device}" if device else "") if x)
-            self._nid = self._notifier.notify(
-                f"Incoming call — {self._caller()}", body,
-                actions=[("decline", "Decline"), ("answer", "Answer")],
-                urgency=2, resident=True, replaces=self._nid, category="call.incoming")
+            self._post()
         self._timeout.start()
+
+    def _post(self):
+        host = _host[0]
+        sub = ""
+        if (self.contact or self.name) and self.number:
+            region = host.ctx.state.region if host else ""
+            sub = dialing.format_for_display(self.number, region)
+        device = host.ctx.state.device_name if host else ""
+        body = " · ".join(x for x in (sub, f"via {device}" if device else "") if x)
+        self._nid = self._notifier.notify(
+            f"Incoming call — {self._caller()}", body,
+            actions=[("decline", "Decline"), ("answer", "Answer")],
+            urgency=2, resident=True, replaces=self._nid, category="call.incoming")
+
+    def update_caller(self, name: str = ""):
+        """Caller details arrived later (repeat RING / caller ID): update the
+        notification in place (same id), without closing it."""
+        if self._done:
+            return
+        self.name = name or self.name
+        if self._notifier and self._notifier.available and self._nid:
+            self._post()
+        host = _host[0]
+        if host is not None and hasattr(host, "call_view"):
+            pass                       # the call screen follows AppState already
 
     def _on_action(self, nid: int, key: str):
         if nid != self._nid or self._done:

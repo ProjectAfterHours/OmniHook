@@ -486,6 +486,16 @@ class ShellWindow(QWidget):
                 and self.state.call.phase == CallPhase.ACTIVE:
             QTimer.singleShot(300, self._update_call_notification)
 
+    def _voice_dial(self):
+        """Ctrl+Shift+V: open the dialer and start listening."""
+        if self.state.in_call:
+            return
+        if self.mode == "compact" and self.compact.isVisible():
+            self.compact.entry.start_voice()
+            return
+        self.navigate("dialer")
+        self.pages["dialer"].entry.start_voice()
+
     def _shortcuts(self):
         def sc(seq, fn, ctx=Qt.ShortcutContext.WindowShortcut):
             s = QShortcut(QKeySequence(seq), self)
@@ -497,6 +507,7 @@ class ShellWindow(QWidget):
             sc(seq, lambda k=key: self.navigate(k))
         sc("Ctrl+F", self._focus_search)
         sc("Ctrl+L", lambda: (self.navigate("dialer"), self.pages["dialer"].focus_field()))
+        sc("Ctrl+Shift+V", self._voice_dial)
         sc("Ctrl+E", lambda: self.state.in_call and self.hangup_requested.emit())
         sc("Ctrl+Shift+M", self.show_compact)
         sc("Ctrl+Return", lambda: self.state.call.extension and self.send_extension_requested.emit())

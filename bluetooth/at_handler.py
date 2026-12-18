@@ -27,7 +27,9 @@ _PATTERNS: list[tuple[re.Pattern, str]] = [
     (re.compile(r"^\+CIND:\s*\("),                            "cind_format"),
     (re.compile(r"^\+CIND:\s*(\d.*)"),                        "cind_values"),
     (re.compile(r"^\+CIEV:\s*(\d+),(\d+)"),                   "ciev"),
-    (re.compile(r"^\+CLIP:\s*\"([^\"]*)\",(\d+)"),            "clip"),
+    # +CLIP: "number",type[,subaddr,satype[,"alpha"[,validity]]] — alpha is the
+    # name from the phone's own contacts (Android fills it in).
+    (re.compile(r"^\+CLIP:\s*\"([^\"]*)\",(\d+)(?:,[^,]*,[^,]*,\"([^\"]*)\")?"), "clip"),
     (re.compile(r"^\+CLCC:\s*(.+)"),                          "clcc"),
     (re.compile(r"^\+BCS:\s*(\d+)"),                          "bcs"),
     (re.compile(r"^\+VGM:\s*(\d+)"),                          "vgm"),
@@ -66,7 +68,7 @@ def _extract_params(kind: str, groups: tuple, raw: str) -> dict:
     if kind == "ciev":
         return {"index": int(groups[0]), "value": int(groups[1])}
     if kind == "clip":
-        return {"number": groups[0], "type": int(groups[1])}
+        return {"number": groups[0], "type": int(groups[1]), "name": groups[2] or ""}
     if kind == "bcs":
         return {"codec": int(groups[0])}  # 1=CVSD, 2=mSBC
     if kind == "vgm":

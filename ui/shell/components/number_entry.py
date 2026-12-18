@@ -12,7 +12,7 @@ from typing import Optional
 
 import phonenumbers
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QLineEdit, QPushButton, QVBoxLayout, QWidget
 
 from core import dialing
 from core.intelligence import DialIntent, VoiceState, registry
@@ -97,8 +97,10 @@ class VoiceButton(IconButton):
     has registered an available provider (HandsFree has no recogniser itself)."""
     intent = pyqtSignal(object)            # DialIntent
 
+    state_changed = pyqtSignal()
+
     _TIPS = {
-        VoiceState.READY: "Dial by voice",
+        VoiceState.READY: "Dial by voice (Ctrl+Shift+V)",
         VoiceState.LISTENING: "Listening… click to stop",
         VoiceState.PROCESSING: "Working it out…",
         VoiceState.CONFIRM: "Check the number, then call",
@@ -108,7 +110,7 @@ class VoiceButton(IconButton):
     }
 
     def __init__(self, parent=None):
-        super().__init__("mic", "Dial by voice", kind="voice", color_role="text_muted", size=20)
+        super().__init__("mic", "Dial by voice", kind="voice", color_role="accent", size=20)
         self.setAccessibleName("Dial by voice")
         self._provider = None
         self.state = VoiceState.UNAVAILABLE
@@ -120,6 +122,7 @@ class VoiceButton(IconButton):
         p = registry.voice_provider()
         if p is self._provider:
             self.setVisible(p is not None)
+            self.state_changed.emit()
             return
         if self._provider is not None:
             for sig, slot in ((self._provider.state_changed, self._set_state),
@@ -134,14 +137,16 @@ class VoiceButton(IconButton):
             p.intent.connect(self.intent.emit)
         self._set_state(VoiceState.READY if p else VoiceState.UNAVAILABLE)
         self.setVisible(p is not None)
+        self.state_changed.emit()
 
     def _set_state(self, state):
         self.state = VoiceState(state)
         self.setProperty("state", self.state.value)
         self.setToolTip(self._TIPS[self.state])
         self.setEnabled(self.state != VoiceState.UNAVAILABLE)
-        self.set_icon("mic", "on_solid" if self.state == VoiceState.LISTENING else "text_muted")
+        self.set_icon("mic", "on_solid" if self.state == VoiceState.LISTENING else "accent")
         polish(self)
+        self.state_changed.emit()
 
     def _clicked(self):
         if not self._provider:
@@ -197,6 +202,16 @@ class NumberEntry(QWidget):
         for b in (self.clear_btn, self.back_btn, self.voice):
             h.addWidget(b)
         v.addWidget(self.frame)
+        # A labeled way in to voice dialing, shown while the field is empty
+        # (the microphone in the field alone was easy to miss).
+        self.voice_chip = QPushButton()
+        self.voice_chip.setProperty("kind", "chip")
+        self.voice_chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.voice_chip.clicked.connect(self.voice.click)
+        v.addWidget(self.voice_chip, 0, Qt.AlignmentFlag.AlignHCenter)
+        self.voice.state_changed.connect(self._update_voice_chip)
+        self.voice_chip.hide()
+        self._update_voice_chip()
 
         self.preview = label("", "caption")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -293,6 +308,35 @@ class NumberEntry(QWidget):
         self.clear_btn.setVisible(has)
         self.back_btn.setVisible(has)
         self.region.set_detected(detected_region(self._raw))
+        self._update_voice_chip()
+
+    _CHIP_TEXT = {
+        VoiceState.READY: "Say a name or number",
+        VoiceState.LISTENING: "Listening… click to stop",
+        VoiceState.PROCESSING: "Working it out…",
+        VoiceState.FAILED: "Didn't catch that. Try again",
+    }
+
+    def _update_voice_chip(self):
+        if not hasattr(self, "voice_chip"):
+            return
+        st = self.voice.state
+        text = self._CHIP_TEXT.get(st)
+        show = (not self.voice.isHidden() and text is not None
+                and (not self._raw or st in (VoiceState.LISTENING, VoiceState.PROCESSING)))
+        self.voice_chip.setVisible(show)
+        if show:
+            self.voice_chip.setText(text)
+            from ui.design import icons
+            from ui.shell.widgets import palette
+            p = palette()
+            self.voice_chip.setIcon(icons.icon("mic", p.accent, 16))
+            self.voice_chip.setToolTip("Dial by voice (Ctrl+Shift+V). Works offline; "
+                                       "you confirm before anything is dialled.")
+
+    def start_voice(self):
+        if not self.voice.isHidden() and self.voice.isEnabled():
+            self.voice.click()
 
     def _on_state(self, name: str):
         if name == "region":

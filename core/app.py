@@ -487,6 +487,13 @@ class HandsFreeApp(QObject):
             )
             return
 
+        from core.state import CallInfo, CallPhase
+        if self._state.call.phase == CallPhase.INCOMING and self._popup is not None:
+            # The phone repeats RING (and caller ID) every few seconds for the
+            # same call: update what we know, don't start a new incoming call.
+            self._update_ringing_caller(number)
+            return
+
         # Close any existing popup
         if self._popup:
             try:
@@ -495,7 +502,6 @@ class HandsFreeApp(QObject):
                 pass
 
         contact = self._store.lookup_by_number(number)
-        from core.state import CallInfo, CallPhase
         self._state.set("call", CallInfo(
             phase=CallPhase.INCOMING, number=number, direction="incoming",
             name=contact.effective_name if contact else "",
@@ -525,6 +531,34 @@ class HandsFreeApp(QObject):
         )
         self._call_was_active = False
         self._call_start_time = None
+
+    def _update_ringing_caller(self, number: str, name: str = ""):
+        cur = self._state.call
+        if number and number != cur.number:
+            contact = self._store.lookup_by_number(number)
+            from dataclasses import replace as _replace
+            self._state.set("call", _replace(cur, number=number,
+                            name=contact.effective_name if contact else (name or cur.name),
+                            contact_id=contact.id if contact else None))
+            if self._call_log_id:
+                self._store.update_call_number(self._call_log_id, number,
+                                               contact.id if contact else None)
+                self._state.calls_changed.emit()
+            self._refresh_popup(number, contact)
+        elif name and not cur.name and not cur.contact_id:
+            from dataclasses import replace as _replace
+            self._state.set("call", _replace(cur, name=name))
+            self._refresh_popup(cur.number, None)
+
+    def _refresh_popup(self, number, contact):
+        p = self._popup
+        if p is None:
+            return
+        p.number = number
+        if contact is not None:
+            p.contact = contact
+        if hasattr(p, "update_caller"):
+            p.update_caller(self._state.call.name)
 
     @pyqtSlot()
     def _on_call_active(self):
@@ -800,6 +834,11 @@ class HandsFreeApp(QObject):
     @pyqtSlot(str, str, dict)
     def _on_call_event(self, device_path: str, kind: str, data: dict):
         if device_path != self._current_device_path:
+            return
+        if kind == "caller_name":
+            from core.state import CallPhase
+            if self._state.call.phase == CallPhase.INCOMING:
+                self._update_ringing_caller(data.get("number", ""), data.get("name", ""))
             return
         if kind in ("ccwa", "ring_waiting"):
             if not any(c.status.ringing for c in self._state.calls):

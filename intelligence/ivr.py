@@ -20,7 +20,14 @@ KEY_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four
              "star": "*", "pound": "#", "hash": "#", "won": "1", "to": "2", "too": "2",
              "for": "4", "ate": "8"}
 STRICT_KEYS = {k: v for k, v in KEY_WORDS.items() if k not in ("to", "too", "for", "won", "ate", "oh")}
-VERBS = {"press", "dial", "select", "push", "enter", "choose"}
+# How the small speech model mishears keys on phone audio, seen in testing
+# ("press free", "press neo", "press i'd", "press ah"). Only trusted straight
+# after a verb, never elsewhere in a sentence.
+AFTER_VERB = {"free": "3", "tree": "3", "neo": "0", "nero": "0", "zeros": "0", "i'd": "9",
+              "nein": "9", "ah": "*", "stark": "*", "starr": "*", "start": "*", "stars": "*",
+              "pounds": "#", "sex": "6", "sixth": "6", "wan": "1", "tue": "2"}
+VERBS = {"press", "pressed", "presses", "dial", "select", "push", "enter", "choose"}
+LEAD_WORDS = {"for", "to", "if", "about"}
 LEADS = ("if you are calling about", "if you're calling about", "if you are calling to",
          "if you'd like to", "if you would like to", "if you want to", "if you need to",
          "if you have", "if you are a", "if you're a", "if you are", "if you're", "if you",
@@ -28,10 +35,12 @@ LEADS = ("if you are calling about", "if you're calling about", "if you are call
 PERSON = re.compile(r"\b(representative|agent|operator|associate|customer (service|care)|"
                     r"(speak|talk) (to|with) (a|an|someone|somebody|a live|a real|our)|live person|"
                     r"team member|specialist)\b")
-REPEAT = re.compile(r"\b(repeat|hear (these|this|the) (options|menu) again|main menu|previous menu)\b")
-HOLD = re.compile(r"\b(please (continue to )?hold|your call is important|all (of )?our .{0,30}"
-                  r"(are|is) (currently )?(busy|assisting|helping)|remain on the line|stay on the line)\b")
-WAIT = re.compile(r"\b(estimated )?wait time is (approximately |about |less than |more than )?"
+REPEAT = re.compile(r"\b(repeat|(hear|here) (these|this|the) (options|menu) again|options again|"
+                    r"main menu|previous menu)\b")
+HOLD = re.compile(r"\b(please (continue to )?hold|your call is important|all (of |on |are )?our .{0,30}"
+                  r"(are|is) (currently )?(busy|assisting|helping)|(assisting|helping) other "
+                  r"(callers|customers|dollars)|next available|remain on the line|stay on the line)\b")
+WAIT = re.compile(r"\b(estimated )?wait time (is|in|of|will be|is currently) (approximately |about |less than |more than )?"
                   r"(?P<n>[a-z0-9 -]+?) (minute|minutes|hour|hours)\b")
 INPUT = re.compile(r"\b(please )?(enter|key in|type|say or enter|tell us) (your|the) "
                    r"(?P<what>[a-z ]{3,40}?)( followed by (the )?(?P<term>pound|hash|star)( key| sign)?|$| using| on| now| and| then)")
@@ -102,7 +111,14 @@ def _keys(words: list[str]):
     for i, w in enumerate(words[:-1]):
         if w in VERBS:
             k = words[i + 1]
-            key = KEY_WORDS.get(k) if k not in ("to", "for") else None
+            nxt = words[i + 2] if i + 2 < len(words) else ""
+            key = KEY_WORDS.get(k) if k not in ("to", "too", "for") else None
+            if key is None:
+                key = AFTER_VERB.get(k)
+            if key is None and k in ("to", "too") and nxt not in VERBS:
+                key = "2"           # nobody says "press to …": it's "press two. To …"
+            if key is None and k == "for" and (nxt in LEAD_WORDS or nxt == ""):
+                key = "4"           # "press four. For …" heard as "press for for …"
             if k.isdigit() and len(k) == 1:
                 key = k
             if key is not None:
@@ -129,19 +145,21 @@ def parse_menu(text: str) -> list[MenuOption]:
         end = keys[n + 1][0] if n + 1 < len(keys) else len(words)
         kf.append((key, words[ki + 1:end]))
 
-    def score(pairs):
+    def score(pairs, label_first):
         s = 0
         for _key, ws in pairs:
+            if label_first:
+                ws = _trim_preamble(ws)      # the greeting before the first option
             t = " ".join(ws)
             if not ws:
                 s -= 3
             elif re.match(r"^(for|to|if|about)\b", t):
                 s += 2
-            else:
-                s += 0
+            if any(w in VERBS for w in ws):
+                s -= 2              # swallowed another "press …": wrong reading
         return s
 
-    pairs = kf if score(kf) > score(lf) else lf
+    pairs = kf if score(kf, False) > score(lf, True) else lf
     out: dict[str, MenuOption] = {}
     for key, ws in pairs:
         label = _clean_label(ws)
