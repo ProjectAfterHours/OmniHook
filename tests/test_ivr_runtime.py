@@ -217,3 +217,18 @@ def test_session_caption_redacts_and_panel_explains_no_options(qapp):
     s._on_heard("for billing press one for technical support press two")
     assert len(panel.buttons) == 2 or panel.list.count() == 2
     s.stop()
+
+
+def test_remembered_filler_labels_hidden(qapp, tmp_path):
+    from intelligence.ivr import MenuOption
+    from intelligence.ivr_session import IvrSession
+    st = IvrStore(tmp_path / "ivr.db")
+    st.remember("+18004633339", "", [MenuOption("1", "sorry"), MenuOption("3", "shipment status")])
+
+    class Rec:
+        def accept(self, p): return False
+        def partial(self): return ""
+        def final(self): return ""
+    s = IvrSession(lambda r: Rec(), "+18004633339", 16000, store=st)
+    assert [o.key for o in s.sorted_options()] == ["3"]
+    s.stop()

@@ -133,7 +133,10 @@ class IvrSession(QObject):
         if self.store is None or not self.number:
             return
         try:
+            from intelligence.ivr import _is_filler
             for k in self.store.known(self.number, self.path):
+                if _is_filler(k.label):
+                    continue           # learned before filler was filtered ("sorry")
                 self.options.setdefault(k.key, OptionView(k.key, k.label, k.person, False))
         except Exception:
             logger.exception("Couldn't read phone menus")
