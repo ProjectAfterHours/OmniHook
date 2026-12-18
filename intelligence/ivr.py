@@ -44,6 +44,7 @@ WAIT = re.compile(r"\b(estimated )?wait time (is|in|of|will be|is currently) (ap
                   r"(?P<n>[a-z0-9 -]+?) (minute|minutes|hour|hours)\b")
 INPUT = re.compile(r"\b(please )?(enter|key in|type|say or enter|tell us) (your|the) "
                    r"(?P<what>[a-z ]{3,40}?)( followed by (the )?(?P<term>pound|hash|star)( key| sign)?|$| using| on| now| and| then)")
+MENU_CHOICE = re.compile(r"\b(corresponding|option|selection|choice|menu|extension of|number of your)\b")
 SENSITIVE = re.compile(r"\b(social security|ssn|pin|password|passcode|card number|security code|"
                        r"cvv|account number|date of birth|routing number)\b")
 NUM_WORD = r"(zero|oh|one|two|three|four|five|six|seven|eight|nine|\d)"
@@ -169,16 +170,24 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
                 break
         if len(chain) > len(best):
             best = chain
-    # a menu read in two breaths may give just "one … two …" in one phrase
-    if len(best) < 3 and not (len(best) == 2 and best[0][1] in (0, 1)):
+    if len(best) < 2:
         return []
     out = []
+    two = len(best) == 2
     for n, (i, d) in enumerate(best):
         end = best[n + 1][0] if n + 1 < len(best) else min(len(words), i + 9)
         ws = words[i + 1:end]
-        while ws and ws[-1] in ("or", "and", "press", "say"):
-            ws = ws[:-1]
+        while ws and ws[-1] in ("or", "and", "press", "say", "for", "to", "too"):
+            ws = ws[:-1]          # "…billing and payments for" ← start of the next item
         out.append((str(d), ws))
+    if two and best[0][1] not in (0, 1):
+        # Only two numbers, not from the start of a list (e.g. a phrase cut
+        # mid-menu): both labels must be real phrases, so "two kids and
+        # three dogs" isn't a menu.
+        def solid(ws):
+            return len([w for w in ws if w not in FILLER and w not in ("and", "or")]) >= 2
+        if not all(solid(ws) for _k, ws in out):
+            return []
     return out
 
 
@@ -251,6 +260,8 @@ def analyse(text: str) -> Heard:
     t = re.sub(r"\s+", " ", t).strip()
     h = Heard(options=parse_menu(t))
     m = INPUT.search(t)
+    if m and MENU_CHOICE.search(m.group("what")):
+        m = None             # "enter the corresponding number" = pick a menu key, not data
     if m:
         what = redact(m.group("what").strip())
         term = {"pound": "#", "hash": "#", "star": "*"}.get(m.group("term") or "", "")

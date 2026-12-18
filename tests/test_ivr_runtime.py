@@ -232,3 +232,27 @@ def test_remembered_filler_labels_hidden(qapp, tmp_path):
     s = IvrSession(lambda r: Rec(), "+18004633339", 16000, store=st)
     assert [o.key for o in s.sorted_options()] == ["3"]
     s.stop()
+
+
+def test_session_reads_partials_live_and_across_phrases(qapp, tmp_path):
+    from intelligence.ivr_session import IvrSession
+
+    class Rec:
+        def accept(self, p): return False
+        def partial(self): return ""
+        def final(self): return ""
+    st = IvrStore(tmp_path / "ivr.db")
+    s = IvrSession(lambda r: Rec(), "+18004633339", 16000, store=st)
+    s._on_partial("three shipments status and delivery information for billing and payments for")
+    assert sorted(s.options) == ["3", "4"]                     # shown while still speaking
+    assert st.known("+18004633339", "") == []                  # not saved yet
+    # the phrase ends mid-menu; the next one carries on
+    s._on_heard("three shipments status and delivery information for billing and payments")
+    s._on_heard("five find a fedex location six get rates or seven more")
+    assert {k: o.label for k, o in s.options.items()} == {
+        "3": "shipments status and delivery information", "4": "billing and payments",
+        "5": "find a fedex location", "6": "get rates", "7": "more"}
+    assert len(st.known("+18004633339", "")) == 5               # saved once phrases ended
+    s.key_pressed("3")
+    assert not s._recent                                       # next menu starts fresh
+    s.stop()

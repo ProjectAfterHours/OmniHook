@@ -47,6 +47,8 @@ class IvrSession(QObject):
         self.wait_minutes: Optional[int] = None
         self.utterances = 0
         self.caption = ""                # last thing heard, digit runs removed
+        from collections import deque
+        self._recent = deque(maxlen=self.CONTEXT_PHRASES)
         self._last_partial_at = 0.0
         self.started = time.monotonic()
         self.tap = PcmTap(rate=rate)
@@ -80,24 +82,37 @@ class IvrSession(QObject):
                     self._partial.emit(p)
 
     # main thread
+    CONTEXT_PHRASES = 2            # earlier phrases read together with the new one
+
+    def _context(self, text: str) -> str:
+        """A menu is often split across phrase breaks ("…three shipment status"
+        | "four billing…"): read the new text together with the last few."""
+        return " ".join(list(self._recent) + [text])
+
     def _on_heard(self, text: str):
         self.utterances += 1
         self._set_caption(text)
         if self.keep:
             logger.info("Menu heard: %r", text)
-        self.apply(analyse(text))
+        h = analyse(text)                              # prompt / hold from this phrase
+        ctx = analyse(self._context(text))
+        if len(ctx.options) > len(h.options):
+            h.options = ctx.options
+        self._recent.append(text)
+        self.apply(h)
 
-    def apply(self, h: Heard):
+    def apply(self, h: Heard, learn: bool = True):
         changed = False
         if h.options:
+            before = {k: (o.label, o.live) for k, o in self.options.items()}
             for o in h.options:
                 self.options[o.key] = OptionView(o.key, o.label, o.person, True, o.repeat)
-            if self.learn and self.store is not None and self.number:
+            changed = before != {k: (o.label, o.live) for k, o in self.options.items()}
+            if learn and self.learn and self.store is not None and self.number:
                 try:
                     self.store.remember(self.number, self.path, h.options)
                 except Exception:
                     logger.exception("Couldn't save phone menu")
-            changed = True
         if h.prompt is not None:
             self.prompt, changed = h.prompt, True
         if h.on_hold != self.on_hold and (h.on_hold or h.options):
@@ -108,7 +123,12 @@ class IvrSession(QObject):
             self.changed.emit()
 
     def _on_partial(self, text: str):
+        """A phrase still being spoken: long menus may not pause for a long
+        time, so show options as they're read (saved once the phrase ends)."""
         self._set_caption(text)
+        ctx = analyse(self._context(text))
+        if ctx.options:
+            self.apply(Heard(options=ctx.options), learn=False)
 
     def _set_caption(self, text: str):
         from intelligence.ivr import redact
@@ -120,6 +140,7 @@ class IvrSession(QObject):
     def key_pressed(self, key: str):
         """The user pressed a key: if it picked a menu option, a new menu follows."""
         if key in self.options and not self.options[key].repeat:
+            self._recent.clear()          # a new menu starts; don't mix in the old one
             self.path = f"{self.path}>{key}" if self.path else key
             self.options = {}
             self.prompt = None

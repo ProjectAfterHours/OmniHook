@@ -128,3 +128,16 @@ def test_number_first_list_split_across_phrases():
     got = {o.key: o.label for o in parse_menu("to track a package one track two schedule a pickup")}
     assert got == {"1": "track", "2": "schedule a pickup"}
     assert parse_menu("i have two kids and three dogs") == []
+
+
+def test_fedex_partial_caption_two_items_mid_menu():
+    # in-progress phrase from the second FedEx call
+    got = {o.key: o.label for o in parse_menu(
+        "three shipments status and delivery information for billing and payments for")}
+    assert got == {"3": "shipments status and delivery information", "4": "billing and payments"}
+
+
+def test_menu_choice_is_not_an_input_prompt():
+    assert analyse("please say or enter the corresponding number").prompt is None
+    assert analyse("enter the number of your selection").prompt is None
+    assert analyse("please enter your account number followed by pound").prompt is not None
