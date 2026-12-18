@@ -151,3 +151,37 @@ def test_sco_bridge_tap_never_breaks_playback(monkeypatch):
     b.rx_tap = lambda pcm: 1 / 0                        # a broken listener…
     assert write(b"\2" * 240)                           # …doesn't stop audio
     assert b.rx_tap is None                             # and is removed
+
+
+
+def test_read_menu_now_starts_for_this_call_only(qapp, tmp_path):
+    """Off by default; 'Read phone menu' starts it for one call, not the next."""
+    from unittest.mock import MagicMock
+    from core.config import Config
+    from core.state import AppState, CallInfo, CallPhase
+    from intelligence.engine import IntelligenceEngine
+
+    class Rec:
+        def accept(self, pcm): return False
+        def partial(self): return ""
+        def final(self): return ""
+
+    st = AppState()
+    cfg = Config()
+    cfg.intelligence.ivr_assist = False
+    cfg.intelligence.learn_menus = False
+    eng = IntelligenceEngine(MagicMock(), st, cfg, models_root=tmp_path)   # nothing registered
+    eng.provider = MagicMock(new=lambda **kw: Rec())
+    eng.ready = True
+    taps = []
+    eng.attach_audio(taps.append, lambda: 16000)
+    assert not eng.can_read_menu_now()                     # no call
+    st.set("call", CallInfo(phase=CallPhase.ACTIVE, number="+18004624726", direction="outgoing"))
+    assert eng.ivr is None and eng.can_read_menu_now()     # setting off: not automatic
+    eng.read_menu_now()
+    assert eng.ivr is not None and callable(taps[-1]) and not eng.can_read_menu_now()
+    st.set("call", CallInfo())
+    assert eng.ivr is None and taps[-1] is None
+    st.set("call", CallInfo(phase=CallPhase.ACTIVE, number="+18004624726", direction="outgoing"))
+    assert eng.ivr is None                                 # next call asks again
+    st.set("call", CallInfo())

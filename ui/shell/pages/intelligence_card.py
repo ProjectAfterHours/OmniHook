@@ -44,9 +44,10 @@ class IntelligenceCard(Card):
                                   "Press the microphone in the dialer and say a name or number. "
                                   "You always confirm before anything is dialled.")
         self.body.addWidget(hline())
-        self.ivr = self._switch("Phone menu assistant", opts.ivr_assist, "ivr_assist",
-                                "During calls, listens to automated menus (\u201cpress 1 for billing\u201d) "
-                                "and shows the choices as buttons. Only the other side is heard.")
+        self.ivr = self._switch("Read phone menus on every call", opts.ivr_assist, "ivr_assist",
+                                "Listens to automated menus (\u201cpress 1 for billing\u201d) and shows "
+                                "the choices as buttons. When this is off, use \u201cRead phone menu\u201d "
+                                "on the call screen for one call. Only the other side is heard.")
         self.body.addWidget(hline())
         self.learn = self._switch("Remember phone menus", opts.learn_menus, "learn_menus",
                                   "Keeps the menu choices for each number you call, on this computer")

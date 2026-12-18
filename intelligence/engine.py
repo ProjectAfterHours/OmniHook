@@ -61,6 +61,7 @@ class IntelligenceEngine(QObject):
     def apply(self):
         """(Un)register features to match the settings and what's installed."""
         ready = self.status().ready
+        self.ready = ready
         want = self.cfg.intelligence.voice_dial and ready
         current = registry.voice_provider()
         if want and current is not self.voice:
@@ -153,6 +154,19 @@ class IntelligenceEngine(QObject):
     def _can_listen(self) -> bool:
         return (self.cfg.intelligence.ivr_assist and self._set_tap is not None
                 and self.status().ready and bool(self.state.audio_link.get("running", True)))
+
+    def can_read_menu_now(self) -> bool:
+        """The call screen may offer 'Read phone menu' for this call."""
+        from core.state import CallPhase
+        return (getattr(self, "ready", False) and self.ivr is None and self._set_tap is not None
+                and self.state.call.phase == CallPhase.ACTIVE)
+
+    def read_menu_now(self):
+        """Start the phone menu assistant for the current call only, whatever
+        the 'always' setting says."""
+        if self.can_read_menu_now():
+            logger.info("Phone menu assistant started for this call")
+            self.start_ivr(self.state.call.number)
 
     def start_ivr(self, number: str):
         from core.intelligence import CallPanel
