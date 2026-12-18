@@ -124,6 +124,7 @@ class HandsFreeApp(QObject):
         self._window.theme_changed.connect(self._on_theme_changed)
         self._window.hangup_requested.connect(self._on_hangup)
         self._window.mute_requested.connect(self._on_mute_requested)
+        self._window.dtmf_requested.connect(self._on_dtmf_requested)
         self._window.mute_btn_clicked.connect(self._on_statusbar_mute_clicked)
 
         # Tray signals → app
@@ -637,6 +638,12 @@ class HandsFreeApp(QObject):
             self._hfp.hangup(self._current_device_path)
         # Reset UI immediately — don't wait for the SLC callback
         self._on_call_ended()
+
+    @pyqtSlot(str)
+    def _on_dtmf_requested(self, digit: str):
+        if self._hfp:
+            logger.info("Keypad tone: %s", digit)
+            self._hfp.dtmf(digit, self._current_device_path)
 
     @pyqtSlot(bool)
     def _on_mute_requested(self, muted: bool):

@@ -2,7 +2,7 @@
 Floating call overlay — always-on-top mini window shown during any call.
 
 Visible whether the main window is open, minimised or hidden.
-Shows: avatar/initials · name · duration · Mute · End Call.
+Shows: avatar/initials · name · duration · Mute · Keypad · End Call.
 On call end: briefly shows a red "Call Ended" state then hides itself.
 """
 from __future__ import annotations
@@ -29,10 +29,12 @@ class CallOverlay(QWidget):
     -------
     hangup_requested  — user clicked End Call
     mute_toggled(bool) — True = muted
+    dtmf_requested(str) — keypad digit pressed (0-9 * #)
     """
 
     hangup_requested = pyqtSignal()
     mute_toggled     = pyqtSignal(bool)
+    dtmf_requested   = pyqtSignal(str)
 
     def __init__(self, parent=None):
         super().__init__(
@@ -112,6 +114,18 @@ class CallOverlay(QWidget):
         self._btn_mute.toggled.connect(self._on_mute_toggled)
         btn_row.addWidget(self._btn_mute)
 
+        self._btn_keypad = QPushButton("Keypad")
+        self._btn_keypad.setFixedHeight(36)
+        self._btn_keypad.setCheckable(True)
+        self._btn_keypad.setStyleSheet(
+            "QPushButton{background:#2d2d2f;color:#e8eaed;border-radius:18px;"
+            "font-size:13px;border:1px solid #5f6368;}"
+            "QPushButton:hover{background:#3c4043;}"
+            "QPushButton:checked{background:#8ab4f8;color:#202124;border:none;}"
+        )
+        self._btn_keypad.toggled.connect(self._on_keypad_toggled)
+        btn_row.addWidget(self._btn_keypad)
+
         self._btn_end = QPushButton("End Call")
         self._btn_end.setFixedHeight(36)
         self._btn_end.setStyleSheet("""
@@ -126,6 +140,44 @@ class CallOverlay(QWidget):
         btn_row.addWidget(self._btn_end)
 
         root.addLayout(btn_row)
+
+        # ── Keypad (hidden until "Keypad" is pressed) ─────────────────────────
+        from PyQt6.QtWidgets import QGridLayout
+        self._keypad = QWidget()
+        kp = QVBoxLayout(self._keypad)
+        kp.setContentsMargins(0, 2, 0, 0)
+        kp.setSpacing(6)
+        self._dtmf_lbl = QLabel("")
+        self._dtmf_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._dtmf_lbl.setMinimumHeight(22)
+        self._dtmf_lbl.setStyleSheet(
+            "font-size: 16px; letter-spacing: 3px; color: #e8eaed; background: transparent;"
+        )
+        kp.addWidget(self._dtmf_lbl)
+        grid = QGridLayout()
+        grid.setSpacing(6)
+        for i, key in enumerate("123456789*0#"):
+            r, c = divmod(i, 3)
+            b = QPushButton(key)
+            b.setFixedHeight(40)
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            b.setStyleSheet(
+                "QPushButton{background:#2d2d2f;color:#e8eaed;border-radius:10px;"
+                "font-size:18px;border:1px solid #5f6368;}"
+                "QPushButton:hover{background:#3c4043;}"
+                "QPushButton:pressed{background:#5f6368;}"
+            )
+            b.clicked.connect(lambda _=False, k=key: self.dtmf_requested.emit(k))
+            grid.addWidget(b, r, c)
+        kp.addLayout(grid)
+        self._keypad.setVisible(False)
+        root.addWidget(self._keypad)
+
+        # Keyboard digits work when the overlay has focus
+        from PyQt6.QtGui import QKeySequence, QShortcut
+        for key in "0123456789*#":
+            sc = QShortcut(QKeySequence(key), self)
+            sc.activated.connect(lambda k=key: self.dtmf_requested.emit(k))
 
     @staticmethod
     def _mute_style(muted: bool) -> str:
@@ -152,6 +204,8 @@ class CallOverlay(QWidget):
         self._set_avatar(display_name, photo_bytes)
         self._btn_mute.setChecked(False)
         self._muted = False
+        self._btn_keypad.setChecked(False)
+        self._dtmf_lbl.setText("")
         self._position_bottom_right()
         self.show()
         self.raise_()
@@ -166,6 +220,10 @@ class CallOverlay(QWidget):
         self._position_bottom_right()
         self.show()
         self.raise_()
+
+    def set_dtmf_digits(self, text: str):
+        """Show the digits sent so far (kept in sync with the main window)."""
+        self._dtmf_lbl.setText(text)
 
     def update_timer(self, text: str):
         """Called every second from the main window's timer tick."""
@@ -194,6 +252,8 @@ class CallOverlay(QWidget):
         self._timer_lbl.setText("")
         self._btn_mute.setVisible(False)
         self._btn_end.setVisible(False)
+        self._btn_keypad.setChecked(False)
+        self._btn_keypad.setVisible(False)
         self._position_bottom_right()
         self.show()
         self.raise_()
@@ -214,6 +274,7 @@ class CallOverlay(QWidget):
         )
         self._btn_mute.setVisible(True)
         self._btn_end.setVisible(True)
+        self._btn_keypad.setVisible(True)
 
     def _set_avatar(self, name: str, photo_bytes: Optional[bytes]):
         _SZ = 52
@@ -238,6 +299,15 @@ class CallOverlay(QWidget):
             "border-radius: 26px; background: #3c4043; border: 2px solid #5f6368;"
             "font-size: 20px; font-weight: bold; color: white;"
         )
+
+    def _on_keypad_toggled(self, checked: bool):
+        # Grow/shrink upwards so the overlay stays anchored at its bottom edge
+        bottom = self.geometry().bottom()
+        self._keypad.setVisible(checked)
+        self.adjustSize()
+        self.move(self.x(), bottom - self.height() + 1)
+        if checked:
+            self.activateWindow()   # so keyboard digits reach the overlay
 
     def _on_mute_toggled(self, checked: bool):
         self._muted = checked

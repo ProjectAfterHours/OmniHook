@@ -287,6 +287,12 @@ class HfpProfileManager:
         if slc:
             slc.hangup()
 
+    def dtmf(self, digit: str, device_path: Optional[str] = None):
+        """Send a keypad tone (0-9, *, #) on the active call."""
+        slc = self.get_active_slc(device_path)
+        if slc:
+            slc.dtmf(digit)
+
     def dial(self, number: str, device_path: Optional[str] = None):
         slc = self.get_active_slc(device_path)
         if slc:

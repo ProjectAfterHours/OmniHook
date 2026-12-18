@@ -166,6 +166,7 @@ class MainWindow(QMainWindow):
     disconnect_requested = pyqtSignal()
     hangup_requested     = pyqtSignal()
     mute_requested       = pyqtSignal(bool)  # True = mute on
+    dtmf_requested       = pyqtSignal(str)   # keypad tone during a call
     mute_btn_clicked     = pyqtSignal()
     bt_power_on_requested  = pyqtSignal()
     bt_power_off_requested = pyqtSignal()
@@ -307,6 +308,17 @@ class MainWindow(QMainWindow):
         self._call_overlay = CallOverlay()
         self._call_overlay.hangup_requested.connect(self.hangup_requested)
         self._call_overlay.mute_toggled.connect(self.mute_requested)
+        self._call_overlay.dtmf_requested.connect(self._send_dtmf)
+
+        # Keyboard 0-9 * # send keypad tones while a call is on screen
+        from PyQt6.QtGui import QKeySequence, QShortcut
+        self._dtmf_shortcuts = []
+        for key in "0123456789*#":
+            sc = QShortcut(QKeySequence(key), self)
+            sc.setContext(Qt.ShortcutContext.WindowShortcut)
+            sc.activated.connect(lambda k=key: self._send_dtmf(k))
+            sc.setEnabled(False)
+            self._dtmf_shortcuts.append(sc)
 
     def _build_call_banner(self) -> QWidget:
         """Red banner shown during an active call — number, timer, End Call button."""
@@ -568,7 +580,7 @@ class MainWindow(QMainWindow):
         w = QWidget()
         w.setObjectName("incallPage")
         layout = QVBoxLayout(w)
-        layout.setContentsMargins(24, 32, 24, 24)
+        layout.setContentsMargins(24, 20, 24, 20)
         layout.setSpacing(0)
         layout.addStretch(1)
 
@@ -632,7 +644,10 @@ class MainWindow(QMainWindow):
         self._incall_vol_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         vol_row.addWidget(self._incall_vol_lbl)
 
-        layout.addLayout(vol_row)
+        self._incall_vol_widget = QWidget()
+        self._incall_vol_widget.setLayout(vol_row)
+        vol_row.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(self._incall_vol_widget)
         layout.addSpacing(20)
 
         # ── Audio device pickers ──────────────────────────────────────────────
@@ -663,9 +678,15 @@ class MainWindow(QMainWindow):
         dev_layout.addLayout(in_row)
 
         layout.addWidget(dev_widget)
+        self._incall_dev_widget = dev_widget
+
+        # ── In-call keypad (hidden until "Keypad" is pressed) ─────────────────
+        self._incall_keypad = self._build_incall_keypad()
+        self._incall_keypad.setVisible(False)
+        layout.addWidget(self._incall_keypad, alignment=Qt.AlignmentFlag.AlignHCenter)
         layout.addSpacing(20)
 
-        # ── Mute + End Call row ───────────────────────────────────────────────
+        # ── Mute + Keypad + End Call row ──────────────────────────────────────
         action_row = QHBoxLayout()
         action_row.setSpacing(14)
 
@@ -675,6 +696,14 @@ class MainWindow(QMainWindow):
         self._incall_btn_mute.setCheckable(True)
         self._incall_btn_mute.toggled.connect(self._on_incall_mute_toggled)
         action_row.addWidget(self._incall_btn_mute)
+
+        self._incall_btn_keypad = QPushButton("Keypad")
+        self._incall_btn_keypad.setObjectName("incallKeypadBtn")
+        self._incall_btn_keypad.setFixedHeight(56)
+        self._incall_btn_keypad.setCheckable(True)
+        self._incall_btn_keypad.setToolTip("Press digits for phone menus (keyboard 0-9 * # also works)")
+        self._incall_btn_keypad.toggled.connect(self._on_incall_keypad_toggled)
+        action_row.addWidget(self._incall_btn_keypad)
 
         btn_end = QPushButton("  End Call")
         btn_end.setObjectName("incallEndBtn")
@@ -686,6 +715,57 @@ class MainWindow(QMainWindow):
 
         layout.addStretch(1)
         return w
+
+    def _build_incall_keypad(self) -> QWidget:
+        from PyQt6.QtWidgets import QGridLayout
+        w = QWidget()
+        col = QVBoxLayout(w)
+        col.setContentsMargins(0, 0, 0, 0)
+        col.setSpacing(8)
+
+        self._incall_dtmf_lbl = QLabel("")
+        self._incall_dtmf_lbl.setObjectName("incallDtmf")
+        self._incall_dtmf_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._incall_dtmf_lbl.setFixedHeight(26)
+        col.addWidget(self._incall_dtmf_lbl)
+
+        grid_w = QWidget()
+        grid = QGridLayout(grid_w)
+        grid.setSpacing(6)
+        grid.setContentsMargins(0, 0, 0, 0)
+        for i, key in enumerate("123456789*0#"):
+            r, c = divmod(i, 3)
+            btn = QPushButton(key)
+            btn.setObjectName("incallKeyBtn")
+            btn.setFixedSize(76, 44)
+            btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+            btn.clicked.connect(lambda _=False, k=key: self._send_dtmf(k))
+            grid.addWidget(btn, r, c)
+        grid_w.setFixedSize(grid_w.sizeHint())
+        col.addWidget(grid_w, alignment=Qt.AlignmentFlag.AlignHCenter)
+        w.setFixedHeight(w.sizeHint().height())
+        return w
+
+    def _on_incall_keypad_toggled(self, checked: bool):
+        self._incall_keypad.setVisible(checked)
+        # Make room in the fixed-size window: avatar, volume and device
+        # pickers aren't needed while keying digits (name + timer stay).
+        for wdg in (self._incall_avatar, self._incall_vol_widget, self._incall_dev_widget):
+            wdg.setVisible(not checked)
+
+    def _send_dtmf(self, digit: str):
+        """Send one keypad tone and show it in both call views."""
+        self._dtmf_digits = (getattr(self, "_dtmf_digits", "") + digit)[-24:]
+        self._incall_dtmf_lbl.setText(self._dtmf_digits)
+        self._call_overlay.set_dtmf_digits(self._dtmf_digits)
+        self.dtmf_requested.emit(digit)
+
+    def _reset_incall_keypad(self, in_call: bool):
+        self._dtmf_digits = ""
+        self._incall_dtmf_lbl.setText("")
+        self._incall_btn_keypad.setChecked(False)
+        for sc in self._dtmf_shortcuts:
+            sc.setEnabled(in_call)
 
     def _on_incall_vol_down(self, checked: bool = False):
         self._incall_vol_slider.setValue(max(0, self._incall_vol_slider.value() - 5))
@@ -1770,6 +1850,7 @@ class MainWindow(QMainWindow):
                 break
         self._statusbar.showMessage(f"Calling {display}…")
         self._call_overlay.show_calling(display, number, photo)
+        self._reset_incall_keypad(in_call=True)
         self._update_dev_preview(display, "Calling…", display[:2].upper() if display else "?")
 
     def on_call_active(self, number: str):
@@ -1795,6 +1876,8 @@ class MainWindow(QMainWindow):
                 break
         self._statusbar.showMessage(f"Call active: {display}")
         self._call_overlay.show_active(display, number, photo)
+        for sc in self._dtmf_shortcuts:
+            sc.setEnabled(True)
         self._update_dev_preview(display, "0:00", display[:2].upper() if display else "?")
 
     @pyqtSlot()
@@ -1818,6 +1901,7 @@ class MainWindow(QMainWindow):
     def on_call_ended(self):
         self._call_timer.stop()
         self._call_banner.setVisible(False)
+        self._reset_incall_keypad(in_call=False)
         self._dial_stack.setCurrentIndex(0)
         self._statusbar.showMessage("Call ended", _CALL_ENDED_MSG_MS)
         self.refresh_call_log()
@@ -2180,6 +2264,26 @@ class MainWindow(QMainWindow):
             #incallMuteBtn:hover   {{ background: {t.bg3}; }}
             #incallMuteBtn:checked {{
                 background: #ea4335; color: white; border: none;
+            }}
+            #incallKeypadBtn {{
+                background: {t.bg2}; color: {t.fg};
+                border-radius: 28px; font-size: 16px; border: 1px solid {t.border};
+            }}
+            #incallKeypadBtn:hover   {{ background: {t.bg3}; }}
+            #incallKeypadBtn:checked {{
+                background: #8ab4f8; color: #202124; border: none;
+            }}
+            #incallKeyBtn {{
+                border-radius: 22px;
+                background: {t.bg2}; color: {t.fg};
+                border: 1px solid {t.border};
+                font-size: 22px; font-weight: 300;
+            }}
+            #incallKeyBtn:hover   {{ background: {t.bg3}; }}
+            #incallKeyBtn:pressed {{ background: rgba(127,127,127,0.40); }}
+            #incallDtmf {{
+                color: {t.fg}; font-size: 20px; letter-spacing: 4px;
+                background: transparent;
             }}
             #incallEndBtn {{
                 background: #ea4335; color: white;
