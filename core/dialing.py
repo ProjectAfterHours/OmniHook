@@ -50,10 +50,39 @@ class DialPlan:
     display: str         # human-friendly rendering for the UI
 
 
+_LETTER = re.compile(r"[A-Za-z]")
+
+
+def has_letters(raw: str) -> bool:
+    return bool(_LETTER.search(raw or ""))
+
+
+def letters_to_digits(raw: str) -> str:
+    """Keypad letters to digits (ITU E.161): 1-800-GO-CISCO → 1-800-46-24726."""
+    if not has_letters(raw):
+        return raw or ""
+    return _pn.convert_alpha_characters_in_number(raw)
+
+
 def clean(raw: str) -> str:
-    """Strip separators and anything the phone cannot dial."""
-    s = _SEPARATORS.sub("", raw or "")
+    """Letters to keypad digits, then strip separators and anything undialable."""
+    s = _SEPARATORS.sub("", letters_to_digits(raw))
     return _DIALABLE.sub("", s)
+
+
+def _trim_vanity(digits: str, region: Optional[str]) -> str:
+    """Vanity numbers often spell more letters than the number has digits
+    (1-800-FLOWERS-NOW); drop trailing extras until the number is valid."""
+    for end in range(len(digits), 0, -1):
+        try:
+            n = _pn.parse(digits[:end], region)
+        except _pn.NumberParseException:
+            continue
+        if _pn.is_valid_number(n):
+            return digits[:end]
+        if end < len(digits) - 6:
+            break
+    return digits
 
 
 def is_valid_region(region: Optional[str]) -> bool:
@@ -64,6 +93,8 @@ def prepare_dial(raw: str, region: Optional[str]) -> DialPlan:
     """Turn user input into the string to dial. See module docstring."""
     cleaned = clean(raw)
     region = region.upper() if is_valid_region(region) else None
+    if has_letters(raw):
+        cleaned = _trim_vanity(cleaned, region)
 
     if not cleaned:
         return DialPlan("", "raw", "")

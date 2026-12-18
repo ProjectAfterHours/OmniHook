@@ -14,12 +14,23 @@ from ui.shell.context import ShellContext
 from ui.shell.keypad import Keypad
 from ui.shell.widgets import Avatar, IconButton, PageHeader, label, page_layout, palette
 
-_ALLOWED = re.compile(r"[^0-9+*#,;]")
+# Digits, dial symbols, keypad letters (1-800-GO-CISCO) and the separators
+# people type between letter groups.
+_ALLOWED = re.compile(r"[^0-9A-Za-z+*#,; \-().]")
+_SEPS = re.compile(r"[ \-().]")
+
+
+def normalise_input(text: str) -> str:
+    """Keep letters and separators only when the number spells something."""
+    text = _ALLOWED.sub("", text or "")
+    if dialing.has_letters(text):
+        return text.upper()
+    return _SEPS.sub("", text)
 
 
 def as_you_type(raw: str, region: str) -> str:
-    """Format partial input for display; service codes and no-region are left alone."""
-    if not raw or not region or any(c in raw for c in "*#,;"):
+    """Format partial input for display; letters, service codes and no-region are left alone."""
+    if not raw or not region or dialing.has_letters(raw) or any(c in raw for c in "*#,;"):
         return raw
     try:
         f = phonenumbers.AsYouTypeFormatter(region)
@@ -45,6 +56,8 @@ def dial_hint(raw: str, region: str) -> str:
         return "Dialled as typed. Set your country in Settings to format numbers."
     if plan.kind in ("e164", "international") and plan.number.startswith("+"):
         return f"Will dial {dialing.format_for_display(plan.number, None)}"
+    if dialing.has_letters(raw):
+        return f"Will dial {plan.number} (letters as keypad digits)"
     return "Dialled as typed"
 
 
@@ -80,7 +93,7 @@ class DialerPage(QWidget):
         row.addSpacing(40)
         self.field = QLineEdit()
         self.field.setProperty("role", "dial")
-        self.field.setPlaceholderText("Enter a number")
+        self.field.setPlaceholderText("Enter a number or 1-800-NAME")
         self.field.setAccessibleName("Number to dial")
         self.field.setMinimumWidth(280)
         self.field.textEdited.connect(self._on_edited)
@@ -130,11 +143,11 @@ class DialerPage(QWidget):
 
     # ── input ──
     def _on_edited(self, text: str):
-        self._raw = _ALLOWED.sub("", text)
+        self._raw = normalise_input(text)
         self._refresh(keep_cursor=True)
 
     def _append(self, d: str):
-        self._raw += d
+        self._raw = normalise_input(self._raw + d)
         self._refresh()
         self.field.setFocus()
 
@@ -143,7 +156,7 @@ class DialerPage(QWidget):
         self._refresh()
 
     def set_number(self, number: str):
-        self._raw = _ALLOWED.sub("", number)
+        self._raw = normalise_input(number)
         self._refresh()
 
     def _refresh(self, keep_cursor: bool = False):
@@ -155,7 +168,7 @@ class DialerPage(QWidget):
         self._hint.setText(dial_hint(self._raw, region))
         self._back.setVisible(bool(self._raw))
         c = self.ctx.contacts.lookup(dialing.prepare_dial(self._raw, region).number) \
-            if len(re.sub(r"\D", "", self._raw)) >= 6 else None
+            if len(re.sub(r"\D", "", dialing.clean(self._raw))) >= 6 else None
         if c:
             self._match_avatar.set(c.effective_name, people.photo_for(c), c.phone_uid or c.effective_name)
             self._match_name.setText(c.effective_name)
@@ -188,7 +201,8 @@ class DialerPage(QWidget):
 
     def keyPressEvent(self, e):
         t = e.text()
-        if t and t in "0123456789*#+" and not self.field.hasFocus():
+        if t and (t in "0123456789*#+" or (t.isascii() and t.isalpha())) \
+                and not self.field.hasFocus():
             self._append(t)
             self.keypad.flash(t)
             return

@@ -370,3 +370,29 @@ def test_shell_window_has_classic_controller_interface():
                 "mic_sensitivity_changed", "theme_changed", "hangup_requested", "mute_requested",
                 "dtmf_requested", "mute_btn_clicked"):
         assert hasattr(ShellWindow, sig) and hasattr(MainWindow, sig), sig
+
+
+def test_dialer_accepts_vanity_number(shell, qapp):
+    w, st, store, rec = shell
+    connect(st)
+    d = w.pages["dialer"]
+    d.field.setText("1-800-go-cisco")
+    d.field.textEdited.emit("1-800-go-cisco")
+    assert d.field.text() == "1-800-GO-CISCO"
+    assert d._hint.text() == "Will dial +1 800-462-4726"
+    d._call.click()
+    assert rec["dial_requested"] == [("1-800-GO-CISCO",)]
+
+
+def test_dialer_typed_letters_from_keyboard(shell, qapp):
+    w, st, *_ = shell
+    d = w.pages["dialer"]
+    w.navigate("dialer")
+    d.set_number("1800")
+    d.setFocus()
+    d.field.clearFocus()
+    QTest.keyClicks(d, "g")              # page has focus: key goes to the number
+    assert d._raw == "1800G"
+    d.field.setText(d.field.text() + "o")  # field now has focus: typing edits it
+    d.field.textEdited.emit(d.field.text())
+    assert d._raw == "1800GO" and d.field.text() == "1800GO"

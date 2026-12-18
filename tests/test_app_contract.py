@@ -359,3 +359,10 @@ class TestAppState:
         assert 'region = "CA"' in (tmp_path / "config.toml").read_text()
         app._on_region_changed("XX")
         assert app._state.region == "CA"
+
+
+def test_vanity_number_dialled_as_digits(app):
+    app._on_dial_requested("1-800-GO-CISCO")
+    app._hfp.dial.assert_called_once_with("+18004624726", DEV)
+    [entry] = log(app)
+    assert entry.number == "+18004624726"

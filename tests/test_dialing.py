@@ -167,8 +167,8 @@ def test_empty():
     assert dial("   ", "US") == ""
 
 
-def test_letters_are_stripped():
-    assert clean("1-800-FLOWERS") == "1800"
+def test_letters_become_keypad_digits():
+    assert clean("1-800-FLOWERS") == "18003569377"
 
 
 def test_impossible_number_sent_as_typed():
@@ -227,3 +227,31 @@ def test_suggest_region_none_for_c_locale(monkeypatch):
     monkeypatch.setenv("LANG", "C.UTF-8")
     monkeypatch.setattr("locale.getlocale", lambda: (None, None))
     assert suggest_region() is None
+
+
+# ── Vanity numbers (keypad letters) ──────────────────────────────────────────
+
+@pytest.mark.parametrize("raw,region,expected", [
+    ("1-800-GO-CISCO", "US", "+18004624726"),
+    ("1800gocisco", "US", "+18004624726"),
+    ("1 (800) go-cisco", "US", "+18004624726"),
+    ("800-FLOWERS", "US", "+18003569377"),
+    ("1-800-FLOWERS-NOW", "US", "+18003569377"),    # extra letters ignored
+    ("800 MY APPLE", "US", "+18006927753"),
+    ("1-800-GO-CISCO", "CA", "+18004624726"),
+    ("+1-800-GO-CISCO", "BG", "+18004624726"),      # explicit international
+    ("0800 FLOWERS", "GB", "+448003569377"),
+])
+def test_vanity_numbers(raw, region, expected):
+    assert dial(raw, region) == expected
+
+
+def test_vanity_without_region_converts_letters_only():
+    assert dial("1-800-GO-CISCO", None) == "18004624726"
+
+
+def test_letters_to_digits_keypad_mapping():
+    from core.dialing import letters_to_digits
+    assert letters_to_digits("ABC DEF GHI JKL MNO PQRS TUV WXYZ") == \
+        "222 333 444 555 666 7777 888 9999"
+    assert letters_to_digits("555-0101") == "555-0101"
