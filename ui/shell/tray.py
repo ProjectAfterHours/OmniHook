@@ -70,6 +70,9 @@ class ShellTray(TrayIcon):
         """Route window-level actions (compact, redial, decline, reconnect) to the shell."""
         self._win = window
         self._act_compact.triggered.connect(lambda: window.command("compact"))
+        self._act_voice.triggered.connect(window.voice_dial_from_tray)
+        from core.intelligence import registry
+        registry.changed.connect(self._update_menu_state)
         self._act_redial.triggered.connect(lambda: window.command("redial"))
         self._act_decline.triggered.connect(lambda: window.command("decline"))
         self._act_reconnect.triggered.connect(lambda: window.command("reconnect"))
@@ -96,6 +99,9 @@ class ShellTray(TrayIcon):
         self._act_show = menu.addAction("Open HandsFree")
         self._act_show.triggered.connect(self.action_show_window)
         self._act_compact = menu.addAction("Open compact dialer")
+        self._act_voice = menu.addAction("Dial by voice")
+        self._act_voice.setToolTip("Say a name or number; you confirm before it calls")
+        self._act_voice.setVisible(False)
         menu.addSeparator()
         # calls
         self._act_answer = menu.addAction("Answer")
@@ -156,6 +162,9 @@ class ShellTray(TrayIcon):
         self._act_answer.setVisible(ringing)
         self._act_decline.setVisible(ringing)
         self._act_answer.setText(f"Answer {who}" if who else "Answer")
+        from core.intelligence import registry
+        self._act_voice.setVisible(registry.voice_provider() is not None and self._win is not None)
+        self._act_voice.setEnabled(st.connected and not st.in_call)
         self._act_hangup.setVisible(active)
         self._act_hangup.setText(f"End call with {who}" if who else "End call")
         self._act_open_call.setVisible(active)

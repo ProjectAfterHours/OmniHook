@@ -913,3 +913,46 @@ def test_read_phone_menu_button(shell, qapp):
     assert eng.running and cv.read_menu.isHidden()
     st.set("call", CallInfo())
     w.ctx.intelligence = None
+
+
+def test_tray_dial_by_voice(shell, qapp):
+    from PyQt6.QtCore import QObject, pyqtSignal
+    from core.intelligence import VoiceState, registry
+    from ui.shell.tray import ShellTray
+
+    class Prov(QObject):
+        state_changed = pyqtSignal(object)
+        intent = pyqtSignal(object)
+        started = 0
+        def available(self): return True
+        def start(self):
+            Prov.started += 1
+            self.state_changed.emit(VoiceState.LISTENING)
+        def cancel(self): self.state_changed.emit(VoiceState.READY)
+
+    w, st, store, rec = shell
+    registry.set_voice_provider(None)
+    t = ShellTray()
+    t.bind_state(st)
+    t.bind_shell(w)
+    assert not t._act_voice.isVisible()                  # no voice dialing installed
+    p = Prov()
+    registry.set_voice_provider(p)
+    try:
+        assert t._act_voice.isVisible() and not t._act_voice.isEnabled()   # phone not connected
+        connect(st)
+        assert t._act_voice.isEnabled()
+        w.hide()
+        t._act_voice.trigger()                            # full window last used
+        assert w.isVisible() and w.stack.currentWidget() is w.pages["dialer"] and Prov.started == 1
+        p.state_changed.emit(VoiceState.READY)
+        w.show_compact()
+        w.compact.hide()
+        t._act_voice.trigger()                            # compact last used
+        assert w.compact.isVisible() and not w.isVisible() and Prov.started == 2
+        p.state_changed.emit(VoiceState.READY)
+        active_call(st)
+        assert not t._act_voice.isEnabled()               # not during a call
+        w.show_full()
+    finally:
+        registry.set_voice_provider(None)

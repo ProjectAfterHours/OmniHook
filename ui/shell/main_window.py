@@ -496,6 +496,20 @@ class ShellWindow(QWidget):
         self.navigate("dialer")
         self.pages["dialer"].entry.start_voice()
 
+    def voice_dial_from_tray(self):
+        """Tray "Dial by voice": bring up the window last used (compact or
+        full) on its dialer and start listening. The result waits there for
+        the user to confirm, as with the microphone button."""
+        if self.state.in_call:
+            return
+        if self.mode == "compact":
+            self.show_compact()
+            self.compact.entry.start_voice()
+        else:
+            self.show_full()
+            self.navigate("dialer")
+            self.pages["dialer"].entry.start_voice()
+
     def _shortcuts(self):
         def sc(seq, fn, ctx=Qt.ShortcutContext.WindowShortcut):
             s = QShortcut(QKeySequence(seq), self)
