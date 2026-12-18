@@ -18,6 +18,7 @@ class ShellContext:
     command: Callable[..., None]         # generic command: command(name, *args)
     suggestions: object = None           # core.services.suggest.SuggestionIndex
     audio_devices: object = None         # core.services.audio_devices.DeviceWatcher
+    intelligence: object = None          # intelligence.engine.IntelligenceEngine (optional)
 
     def fmt(self, number: str) -> str:
         return dialing.format_for_display(number, self.state.region) if number else ""

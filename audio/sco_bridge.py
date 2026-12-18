@@ -140,6 +140,9 @@ class SCOBridge:
         # Read-only facts about the current/last audio link, for Diagnostics.
         self._link: dict = {}
         self._play_state: Optional[dict] = None
+        # Optional non-blocking listener on decoded remote audio
+        # (intelligence.tap.PcmTap.offer). Never blocks the SCO loop.
+        self.rx_tap = None
         # Set True when mSBC decode fails; subsequent calls use CVSD directly.
         # Cleared automatically when the app upgrades (new version may have fixed mSBC).
         from core.config import load_pref, save_pref
@@ -672,6 +675,12 @@ class SCOBridge:
 
         def write(pcm: bytes) -> bool:
             self._d("rx_pcm.raw", pcm)
+            tap = self.rx_tap
+            if tap is not None:
+                try:
+                    tap(pcm)
+                except Exception:
+                    self.rx_tap = None          # never let a listener hurt the call
             batch.extend(pcm)
             if len(batch) >= threshold:
                 _emit(bytes(batch))

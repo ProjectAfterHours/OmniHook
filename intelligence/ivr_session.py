@@ -1,0 +1,128 @@
+"""Phone menu assistant for one call.
+
+Listens only to the other side (decoded SCO audio via PcmTap), recognizes
+offline on a worker thread, and publishes menu options. It never presses
+keys by itself: options are buttons the user clicks. Transcripts are
+discarded right after parsing unless the user turned on keeping them.
+"""
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from typing import Callable, Optional
+
+from PyQt6.QtCore import QObject, pyqtSignal
+
+from intelligence.ivr import Heard, InputPrompt, MenuOption, analyse
+from intelligence.tap import PcmTap, TapWorker
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class OptionView:
+    key: str
+    label: str
+    person: bool
+    live: bool                 # heard on this call (False = remembered from before)
+    repeat: bool = False
+
+
+class IvrSession(QObject):
+    changed = pyqtSignal()
+    _heard = pyqtSignal(str)
+
+    def __init__(self, recognizer_factory: Callable, number: str, rate: int,
+                 store=None, learn: bool = True, keep_transcripts: bool = False, parent=None):
+        super().__init__(parent)
+        self.number, self.rate = number, rate
+        self.store, self.learn, self.keep = store, learn, keep_transcripts
+        self.path = ""
+        self.options: dict[str, OptionView] = {}
+        self.prompt: Optional[InputPrompt] = None
+        self.on_hold = False
+        self.wait_minutes: Optional[int] = None
+        self.utterances = 0
+        self.started = time.monotonic()
+        self.tap = PcmTap(rate=rate)
+        self._rec = recognizer_factory(rate)
+        self._worker = TapWorker(self.tap, self._feed, name="ivr-listener")
+        self._heard.connect(self._on_heard)
+        self._load_known()
+
+    # lifecycle
+    def start(self):
+        self._worker.start()
+
+    def stop(self):
+        self.tap.enabled = False
+        self._worker.stop()
+        self.tap.clear()
+
+    # worker thread
+    def _feed(self, pcm: bytes):
+        if self._rec.accept(pcm):
+            text = self._rec.final()
+            if text:
+                self._heard.emit(text)
+
+    # main thread
+    def _on_heard(self, text: str):
+        self.utterances += 1
+        if self.keep:
+            logger.info("Menu heard: %r", text)
+        self.apply(analyse(text))
+
+    def apply(self, h: Heard):
+        changed = False
+        if h.options:
+            for o in h.options:
+                self.options[o.key] = OptionView(o.key, o.label, o.person, True, o.repeat)
+            if self.learn and self.store is not None and self.number:
+                try:
+                    self.store.remember(self.number, self.path, h.options)
+                except Exception:
+                    logger.exception("Couldn't save phone menu")
+            changed = True
+        if h.prompt is not None:
+            self.prompt, changed = h.prompt, True
+        if h.on_hold != self.on_hold and (h.on_hold or h.options):
+            self.on_hold, changed = h.on_hold, True
+        if h.wait_minutes is not None:
+            self.wait_minutes, changed = h.wait_minutes, True
+        if changed:
+            self.changed.emit()
+
+    def key_pressed(self, key: str):
+        """The user pressed a key: if it picked a menu option, a new menu follows."""
+        if key in self.options and not self.options[key].repeat:
+            self.path = f"{self.path}>{key}" if self.path else key
+            self.options = {}
+            self.prompt = None
+            self._load_known()
+            self.changed.emit()
+        elif self.prompt is not None and key == (self.prompt.terminator or "#"):
+            self.prompt = None
+            self.changed.emit()
+
+    def _load_known(self):
+        if self.store is None or not self.number:
+            return
+        try:
+            for k in self.store.known(self.number, self.path):
+                self.options.setdefault(k.key, OptionView(k.key, k.label, k.person, False))
+        except Exception:
+            logger.exception("Couldn't read phone menus")
+
+    def sorted_options(self) -> list[OptionView]:
+        order = {str(i): i for i in range(10)}
+        return sorted(self.options.values(), key=lambda o: (order.get(o.key, 20 if o.key == "*" else 21)))
+
+    def metrics(self) -> dict:
+        audio = self._worker.audio_seconds
+        return {"audio_seconds": round(audio, 1),
+                "realtime_factor": round(self._worker.busy_seconds / audio, 3) if audio else None,
+                "dropped_seconds": round(self.tap.dropped / (self.rate * 2), 2),
+                "utterances": self.utterances,
+                "options": len(self.options)}

@@ -1,0 +1,186 @@
+"""Phone-menu parsing from recognized speech. Deterministic, no guessing.
+
+Recognized text has no punctuation, e.g.
+  "for billing press one for technical support press two"      (label first)
+  "press one for billing press two to speak with an agent"     (key first)
+Both orders are tried; the one where every option gets a sensible label wins.
+
+Also spots input prompts ("enter your account number followed by pound"),
+hold messages and wait-time announcements. Option labels never keep digit
+runs, so account or card numbers read back by the system aren't stored.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Optional
+
+KEY_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4",
+             "five": "5", "six": "6", "seven": "7", "eight": "8", "nine": "9",
+             "star": "*", "pound": "#", "hash": "#", "won": "1", "to": "2", "too": "2",
+             "for": "4", "ate": "8"}
+STRICT_KEYS = {k: v for k, v in KEY_WORDS.items() if k not in ("to", "too", "for", "won", "ate", "oh")}
+VERBS = {"press", "dial", "select", "push", "enter", "choose"}
+LEADS = ("if you are calling about", "if you're calling about", "if you are calling to",
+         "if you'd like to", "if you would like to", "if you want to", "if you need to",
+         "if you have", "if you are a", "if you're a", "if you are", "if you're", "if you",
+         "for", "to", "about")
+PERSON = re.compile(r"\b(representative|agent|operator|associate|customer (service|care)|"
+                    r"(speak|talk) (to|with) (a|an|someone|somebody|a live|a real|our)|live person|"
+                    r"team member|specialist)\b")
+REPEAT = re.compile(r"\b(repeat|hear (these|this|the) (options|menu) again|main menu|previous menu)\b")
+HOLD = re.compile(r"\b(please (continue to )?hold|your call is important|all (of )?our .{0,30}"
+                  r"(are|is) (currently )?(busy|assisting|helping)|remain on the line|stay on the line)\b")
+WAIT = re.compile(r"\b(estimated )?wait time is (approximately |about |less than |more than )?"
+                  r"(?P<n>[a-z0-9 -]+?) (minute|minutes|hour|hours)\b")
+INPUT = re.compile(r"\b(please )?(enter|key in|type|say or enter|tell us) (your|the) "
+                   r"(?P<what>[a-z ]{3,40}?)( followed by (the )?(?P<term>pound|hash|star)( key| sign)?|$| using| on| now| and| then)")
+SENSITIVE = re.compile(r"\b(social security|ssn|pin|password|passcode|card number|security code|"
+                       r"cvv|account number|date of birth|routing number)\b")
+NUM_WORD = r"(zero|oh|one|two|three|four|five|six|seven|eight|nine|\d)"
+DIGIT_RUN = re.compile(rf"\b{NUM_WORD}(\s+{NUM_WORD}){{3,}}\b")
+
+
+@dataclass(frozen=True)
+class MenuOption:
+    key: str
+    label: str
+    person: bool = False
+    repeat: bool = False
+
+
+@dataclass(frozen=True)
+class InputPrompt:
+    what: str
+    terminator: str = ""
+    sensitive: bool = False
+
+
+@dataclass
+class Heard:
+    options: list
+    prompt: Optional[InputPrompt] = None
+    on_hold: bool = False
+    wait_minutes: Optional[int] = None
+
+
+def redact(text: str) -> str:
+    return DIGIT_RUN.sub("…", text)
+
+
+def _trim_preamble(words: list[str]) -> list[str]:
+    """'thank you for calling … if you are calling about an order' → from the last lead-in."""
+    if len(words) <= 8:
+        return words
+    for i in range(len(words) - 2, -1, -1):
+        if words[i] == "if" and words[i + 1] == "you":
+            return words[i:]
+    tail_start = len(words) - 8
+    for i in range(len(words) - 1, tail_start - 1, -1):
+        if words[i] in ("for", "to"):
+            return words[i:]
+    return words[-8:]
+
+
+def _clean_label(words: list[str]) -> str:
+    words = _trim_preamble(words)
+    t = " ".join(words).strip()
+    t = re.sub(r"\b(say \w+( \w+)? or|or say \w+( \w+)?|please|now|at any time|or|and)$", "", t).strip()
+    t = re.sub(r"^(please |or |and |otherwise |else )+", "", t).strip()
+    for lead in LEADS:
+        if t.startswith(lead + " "):
+            t = t[len(lead) + 1:]
+            break
+    t = re.sub(r"\b(say \w+ or|or say \w+)\b", "", t).strip()
+    t = re.sub(r"\s+", " ", t)
+    return redact(t)
+
+
+def _keys(words: list[str]):
+    """Positions (verb_index, key_index, key) of 'press one', 'dial nine', 'pound key'…"""
+    out = []
+    for i, w in enumerate(words[:-1]):
+        if w in VERBS:
+            k = words[i + 1]
+            key = KEY_WORDS.get(k) if k not in ("to", "for") else None
+            if k.isdigit() and len(k) == 1:
+                key = k
+            if key is not None:
+                # "press one one" style repeats aren't a menu; ignore keys followed by digits
+                if i + 2 < len(words) and words[i + 2] in STRICT_KEYS and words[i + 1] != "star":
+                    continue
+                out.append((i, i + 1, key))
+    return out
+
+
+def parse_menu(text: str) -> list[MenuOption]:
+    words = re.sub(r"[^\w\s']", " ", text.lower()).split()
+    keys = _keys(words)
+    if not keys:
+        return []
+    # label-first: words between the previous key and this verb
+    lf, prev = [], 0
+    for vi, ki, key in keys:
+        lf.append((key, words[prev:vi]))
+        prev = ki + 1
+    # key-first: words after this key up to the next verb
+    kf = []
+    for n, (vi, ki, key) in enumerate(keys):
+        end = keys[n + 1][0] if n + 1 < len(keys) else len(words)
+        kf.append((key, words[ki + 1:end]))
+
+    def score(pairs):
+        s = 0
+        for _key, ws in pairs:
+            t = " ".join(ws)
+            if not ws:
+                s -= 3
+            elif re.match(r"^(for|to|if|about)\b", t):
+                s += 2
+            else:
+                s += 0
+        return s
+
+    pairs = kf if score(kf) > score(lf) else lf
+    out: dict[str, MenuOption] = {}
+    for key, ws in pairs:
+        label = _clean_label(ws)
+        # key-first: drop the next option's "for X" lead-in bleeding in
+        if not label or len(label.split()) > 12:
+            continue
+        out[key] = MenuOption(key, label, person=bool(PERSON.search(label)),
+                              repeat=bool(REPEAT.search(label)))
+    return list(out.values())
+
+
+def _number(text: str) -> Optional[int]:
+    text = text.strip()
+    if text.isdigit():
+        return int(text)
+    small = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
+             "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20,
+             "thirty": 30, "forty": 40, "forty five": 45, "sixty": 60, "a few": 3, "an": 1, "a": 1}
+    if text in small:
+        return small[text]
+    parts = text.split()
+    if len(parts) == 2 and parts[0] in small and parts[1] in small and small[parts[0]] >= 20:
+        return small[parts[0]] + small[parts[1]]
+    return None
+
+
+def analyse(text: str) -> Heard:
+    t = re.sub(r"[^\w\s']", " ", text.lower())
+    t = re.sub(r"\s+", " ", t).strip()
+    h = Heard(options=parse_menu(t))
+    m = INPUT.search(t)
+    if m:
+        what = redact(m.group("what").strip())
+        term = {"pound": "#", "hash": "#", "star": "*"}.get(m.group("term") or "", "")
+        h.prompt = InputPrompt(what, term, bool(SENSITIVE.search(what)))
+    h.on_hold = bool(HOLD.search(t))
+    w = WAIT.search(t)
+    if w:
+        h.wait_minutes = _number(w.group("n"))
+        if "hour" in w.group(0) and h.wait_minutes is not None:
+            h.wait_minutes *= 60
+    return h

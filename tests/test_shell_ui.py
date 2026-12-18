@@ -44,6 +44,7 @@ def shell(qapp, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     monkeypatch.setattr(mw, "DesktopNotifier", FakeNotifier)
     monkeypatch.setattr(mw.ShellWindow, "WATCH_AUDIO", False)
+    monkeypatch.setattr(mw.ShellWindow, "ENABLE_INTELLIGENCE", False)
     monkeypatch.setattr(th, "_gnome_accent", lambda: "#3584e4")
     monkeypatch.setattr(ad, "list_outputs", lambda *a, **k: [ad.AudioDevice("", "System default"),
                                                              ad.AudioDevice("spk", "Studio Display Speakers")])

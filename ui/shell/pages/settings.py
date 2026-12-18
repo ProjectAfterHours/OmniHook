@@ -43,6 +43,10 @@ class SettingsPage(QWidget):
         self._build_calling()
         self._build_audio()
         self._build_appearance()
+        if ctx.intelligence is not None:
+            from ui.shell.pages.intelligence_card import IntelligenceCard
+            self.intelligence = IntelligenceCard(ctx, ctx.intelligence)
+            self._col.addWidget(self.intelligence)
         self._build_about()
         self._col.addStretch(1)
 

@@ -265,7 +265,12 @@ class NumberEntry(QWidget):
         if not number and intent.contact_id:
             c = self.ctx.contacts.get(intent.contact_id)
             number = c.phone_number if c else ""
-        self.set_number(number, source="voice")
+        if not number and getattr(intent, "query", ""):
+            # Several contacts sound alike: show the name so the suggestions
+            # list offers them to choose from.
+            self.set_number(intent.query, source="voice")
+        else:
+            self.set_number(number, source="voice")
 
     # ── internals ──
     def _on_edited(self, text: str):

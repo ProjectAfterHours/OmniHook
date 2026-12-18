@@ -1,0 +1,153 @@
+"""PCM tap, menu store, phone-menu session and SCO tap hook."""
+import sys
+import threading
+import time
+
+import pytest
+from PyQt6.QtWidgets import QApplication
+
+from intelligence.ivr import Heard, InputPrompt, MenuOption, analyse
+from intelligence.ivr_store import IvrStore
+from intelligence.tap import PcmTap, TapWorker
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    return QApplication.instance() or QApplication(sys.argv[:1])
+
+
+def test_tap_is_bounded_and_drops_oldest():
+    t = PcmTap(max_seconds=0.1, rate=16000)            # 3200 bytes
+    for i in range(10):
+        t.offer(bytes([i]) * 640)
+    data = t.read(0)
+    assert len(data) <= 3200 and data[-1] == 9 and t.dropped >= 3200
+
+
+def test_tap_offer_is_fast_even_with_no_consumer():
+    t = PcmTap(max_seconds=1.0)
+    chunk = b"\0" * 240
+    start = time.perf_counter()
+    for _ in range(20000):                              # ~60 s of mSBC frames
+        t.offer(chunk)
+    per = (time.perf_counter() - start) / 20000
+    assert per < 50e-6                                  # far below the 7.5 ms frame time
+
+
+def test_tap_disabled_ignores():
+    t = PcmTap()
+    t.enabled = False
+    t.offer(b"x" * 100)
+    assert t.read(0) == b""
+
+
+def test_worker_feeds_and_stops():
+    t = PcmTap()
+    got = []
+    w = TapWorker(t, got.append)
+    w.start()
+    t.offer(b"a" * 320)
+    for _ in range(50):
+        if got:
+            break
+        time.sleep(0.01)
+    w.stop()
+    assert got and got[0].startswith(b"a")
+
+
+def test_worker_survives_nothing_but_stops_on_sink_error():
+    t = PcmTap()
+    w = TapWorker(t, lambda pcm: 1 / 0)
+    w.start()
+    t.offer(b"a" * 320)
+    w._thread.join(1)
+    assert not w._thread.is_alive()
+
+
+def test_store_remember_and_recall(tmp_path):
+    s = IvrStore(tmp_path / "ivr.db")
+    s.remember("+18004624726", "", [MenuOption("1", "billing"), MenuOption("0", "agent", person=True),
+                                    MenuOption("9", "repeat these options", repeat=True)])
+    s.remember("+18004624726", "", [MenuOption("1", "billing and payments")])
+    k = {o.key: o for o in s.known("+18004624726")}
+    assert set(k) == {"0", "1"} and k["1"].label == "billing and payments" and k["1"].times_heard == 2
+    assert k["0"].person
+    assert s.known("+18004624726", "1") == []
+    assert s.known("+18004624726", now=time.time() + 200 * 86400) == []   # stale
+    assert s.forget("+18004624726") == 2 and s.count() == 0
+    s.close()
+
+
+class FakeRec:
+    def __init__(self, texts):
+        self.texts = list(texts)
+
+    def accept(self, pcm):
+        return bool(self.texts)
+
+    def final(self):
+        return self.texts.pop(0) if self.texts else ""
+
+
+def test_session_live_then_remembered_and_path(qapp, tmp_path):
+    from intelligence.ivr_session import IvrSession
+    store = IvrStore(tmp_path / "ivr.db")
+    s = IvrSession(lambda rate: FakeRec(["for billing press one to speak with an agent press zero"]),
+                   "+18004624726", 16000, store=store)
+    s.start()
+    s.tap.offer(b"\0" * 320)
+    for _ in range(100):
+        qapp.processEvents()
+        if s.options:
+            break
+        time.sleep(0.01)
+    s.stop()
+    assert [(o.key, o.live) for o in s.sorted_options()] == [("0", True), ("1", True)]
+    assert s.options["0"].person
+    s.key_pressed("1")
+    assert s.path == "1" and s.options == {}
+    # next call: the first menu is remembered
+    s2 = IvrSession(lambda rate: FakeRec([]), "+18004624726", 16000, store=store)
+    assert {o.key: o.live for o in s2.sorted_options()} == {"0": False, "1": False}
+    s2.apply(analyse("for billing press one"))
+    assert s2.options["1"].live and not s2.options["0"].live
+    store.close()
+
+
+def test_session_prompt_and_hold(qapp):
+    from intelligence.ivr_session import IvrSession
+    s = IvrSession(lambda rate: FakeRec([]), "", 16000, store=None)
+    s.apply(analyse("please enter your account number followed by the pound key"))
+    assert s.prompt.sensitive and s.prompt.terminator == "#"
+    s.key_pressed("5")
+    assert s.prompt is not None                          # typing the number
+    s.key_pressed("#")
+    assert s.prompt is None
+    s.apply(analyse("please hold the estimated wait time is five minutes"))
+    assert s.on_hold and s.wait_minutes == 5
+
+
+def test_sco_bridge_tap_never_breaks_playback(monkeypatch):
+    from audio.sco_bridge import SCOBridge
+    b = SCOBridge()
+    b._rate = 16000
+
+    class P:
+        class stdin:
+            @staticmethod
+            def fileno():
+                return -1
+            @staticmethod
+            def write(d):
+                pass
+            @staticmethod
+            def flush():
+                pass
+    b._play_proc = P()
+    write, state = b._playback_writer()
+    got = []
+    b.rx_tap = got.append
+    assert write(b"\1" * 240) and got == [b"\1" * 240]
+    b.rx_tap = lambda pcm: 1 / 0                        # a broken listener…
+    assert write(b"\2" * 240)                           # …doesn't stop audio
+    assert b.rx_tap is None                             # and is removed

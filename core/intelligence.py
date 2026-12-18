@@ -38,6 +38,9 @@ class DialIntent:
     candidates: tuple = ()             # contact ids when the choice is ambiguous
     transcript: str = ""
     needs_confirmation: bool = True    # always True for voice
+    query: str = ""                    # spoken name to show when choosing a contact
+    label: str = ""                    # number type chosen (Mobile, Work…)
+    note: str = ""                     # e.g. "No work number; using Mobile"
 
 
 class VoiceDialProvider(Protocol):

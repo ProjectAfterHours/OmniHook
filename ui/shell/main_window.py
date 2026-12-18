@@ -75,7 +75,8 @@ class ShellWindow(QWidget):
     send_extension_requested = pyqtSignal()
     reconnect_requested = pyqtSignal()
 
-    WATCH_AUDIO = True              # tests turn the pactl watcher off
+    WATCH_AUDIO = True
+    ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "last")
 
     def __init__(self, store, state: AppState, cfg, parent=None):
@@ -110,9 +111,17 @@ class ShellWindow(QWidget):
         state.contacts_changed.connect(self.suggestions.invalidate)
         state.calls_changed.connect(self.suggestions.invalidate)
         self.audio_devices = ad.DeviceWatcher(self, start=self.WATCH_AUDIO)
+        self.intelligence = None
+        if self.ENABLE_INTELLIGENCE and hasattr(cfg, "intelligence"):
+            try:
+                from intelligence.engine import IntelligenceEngine
+                self.intelligence = IntelligenceEngine(contacts, state, cfg, parent=self)
+            except Exception:
+                logging.getLogger(__name__).exception("Call intelligence unavailable")
         self.ctx = ShellContext(state=state, contacts=contacts, cfg=cfg,
                                 dial=self._dial, command=self.command,
-                                suggestions=self.suggestions, audio_devices=self.audio_devices)
+                                suggestions=self.suggestions, audio_devices=self.audio_devices,
+                                intelligence=self.intelligence)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -239,6 +248,9 @@ class ShellWindow(QWidget):
             self.show_compact()
         elif name == "full":
             self.show_full()
+        elif name == "intelligence_option":
+            # The engine already applied it; persist via the controller.
+            self.ui_option_changed.emit(f"intelligence.{args[0]}", bool(args[1]))
         elif name in ("start_page", "start_mode", "close_to_tray", "compact_on_call",
                       "compact_on_top"):
             setattr(self.cfg.ui, name, args[0])

@@ -87,6 +87,15 @@ class UIConfig:
 
 
 @dataclass
+class IntelligenceConfig:
+    """Local call intelligence. Everything runs on this computer."""
+    voice_dial: bool = True           # microphone button in the dialer (needs the speech model)
+    ivr_assist: bool = False          # Smart IVR: read phone menus during calls
+    save_transcripts: bool = False    # keep what was heard in the log (off = nothing kept)
+    learn_menus: bool = True          # remember phone menus per number (SQLite, local)
+
+
+@dataclass
 class Config:
     bluetooth: BluetoothConfig = field(default_factory=BluetoothConfig)
     audio: AudioConfig = field(default_factory=AudioConfig)
@@ -94,6 +103,7 @@ class Config:
     voip: VoIPConfig = field(default_factory=VoIPConfig)
     dial: DialConfig = field(default_factory=DialConfig)
     ui: UIConfig = field(default_factory=UIConfig)
+    intelligence: IntelligenceConfig = field(default_factory=IntelligenceConfig)
 
     @classmethod
     def load(cls) -> "Config":
@@ -165,6 +175,11 @@ class Config:
         for key in ("close_to_tray", "compact_on_call", "compact_on_top"):
             if isinstance(ui.get(key), bool):
                 setattr(self.ui, key, ui[key])
+
+        intel = data.get("intelligence", {})
+        for key in ("voice_dial", "ivr_assist", "save_transcripts", "learn_menus"):
+            if isinstance(intel.get(key), bool):
+                setattr(self.intelligence, key, intel[key])
 
     def _write_defaults(self):
         """Write a commented default config file for the user to edit."""

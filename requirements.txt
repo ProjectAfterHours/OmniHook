@@ -3,3 +3,6 @@ dbus-python>=1.3.2
 vobject>=0.9.6
 psutil>=5.9.0
 phonenumbers>=8.13
+# Optional: offline voice dialing and the phone menu assistant.
+# The speech model itself is installed from Settings › Voice & call intelligence.
+vosk>=0.3.45
