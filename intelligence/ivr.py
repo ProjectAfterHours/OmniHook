@@ -114,6 +114,8 @@ def _keys(words: list[str]):
         if w in VERBS:
             k = words[i + 1]
             nxt = words[i + 2] if i + 2 < len(words) else ""
+            if w in ("choose", "select") and k == "one" and nxt in ("of", "from"):
+                continue            # "please choose one of the following options"
             key = KEY_WORDS.get(k) if k not in ("to", "too", "for") else None
             if key is None:
                 key = AFTER_VERB.get(k)
@@ -137,6 +139,10 @@ FILLER = {"sorry", "okay", "ok", "please", "thanks", "thank", "you", "um", "uh",
 # "for"/"to"/"won"/"ate" only count where the sequence expects that number.
 LIST_DIGITS = {"zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
                "seven": 7, "eight": 8, "nine": 9}
+# Marks where one recognised phrase ended and the next began when phrases are
+# read together (IvrSession joins them with it). A list may run across it; the
+# last item's label stops at it.
+BREAK = "brk_"
 LAST_LABEL_STOPS = {"your", "please", "if", "to", "you", "press", "say", "for", "thank", "we",
                     "our", "this", "the"}
 LIST_SOUNDALIKE = {"won": 1, "to": 2, "too": 2, "for": 4, "free": 3, "tree": 3, "ate": 8, "sex": 6}
@@ -164,7 +170,7 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
         i = max(j, i + 1)
     cands = []
     for i, w in enumerate(words):
-        if i in in_run:
+        if i in in_run or w == BREAK:
             continue
         if w in LIST_DIGITS:
             cands.append((i, LIST_DIGITS[w], False))
@@ -178,7 +184,7 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
         chain = [(i0, d0)]
         for i, d, _soft in cands[start + 1:]:
             pi, pd = chain[-1]
-            gap = i - pi - 1
+            gap = sum(1 for k in range(pi + 1, i) if words[k] != BREAK)
             if d == pd + 1 and 1 <= gap <= 10:
                 chain.append((i, d))
             elif i - pi > 11:
@@ -195,11 +201,11 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
         else:
             # last item: stop where the next sentence or a spoken number starts
             end = min(len(words), i + 9)
-            for j in range(i + 2, end):
-                if j in in_run or words[j] in LAST_LABEL_STOPS:
+            for j in range(i + 1, end):
+                if words[j] == BREAK or (j >= i + 2 and (j in in_run or words[j] in LAST_LABEL_STOPS)):
                     end = j
                     break
-        ws = words[i + 1:end]
+        ws = [w for w in words[i + 1:end] if w != BREAK]
         while ws and ws[-1] in ("or", "and", "press", "say", "for", "to", "too"):
             ws = ws[:-1]          # "…billing and payments for" ← start of the next item
         out.append((str(d), ws))
@@ -215,17 +221,28 @@ def _numbered_list(words: list[str]) -> list[tuple[str, list[str]]]:
 
 
 def parse_menu(text: str) -> list[MenuOption]:
+    """Both readings ("for X press N" and "N, X"), whichever finds more."""
     words = re.sub(r"[^\w\s']", " ", text.lower()).split()
+    listed = _list_menu(words)
+    pressed = _press_menu([w for w in words if w != BREAK])
+    return listed if len(listed) > len(pressed) else pressed
+
+
+def _list_menu(words: list[str]) -> list[MenuOption]:
+    out: dict[str, MenuOption] = {}
+    for key, ws in _numbered_list(words):
+        label = _clean_label(ws)
+        if not label or _is_filler(label) or len(label.split()) > 12:
+            return []              # every item of a real list has a label
+        out[key] = MenuOption(key, label, person=bool(PERSON.search(label)),
+                              repeat=bool(REPEAT.search(label)))
+    return list(out.values())
+
+
+def _press_menu(words: list[str]) -> list[MenuOption]:
     keys = _keys(words)
     if not keys:
-        out: dict[str, MenuOption] = {}
-        for key, ws in _numbered_list(words):
-            label = _clean_label(ws)
-            if not label or _is_filler(label) or len(label.split()) > 12:
-                return []              # every item of a real list has a label
-            out[key] = MenuOption(key, label, person=bool(PERSON.search(label)),
-                                  repeat=bool(REPEAT.search(label)))
-        return list(out.values())
+        return []
     # label-first: words between the previous key and this verb
     lf, prev = [], 0
     for vi, ki, key in keys:

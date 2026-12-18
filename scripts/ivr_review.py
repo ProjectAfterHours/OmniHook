@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from intelligence.ivr import analyse  # noqa: E402
+from intelligence.ivr import BREAK, analyse  # noqa: E402
 
 REVIEW_DIR = Path.home() / ".config" / "handsfree" / "ivr-review"
 
@@ -39,7 +39,7 @@ def show(path: Path) -> None:
         t = f"{e.get('t', 0):6.1f}s"
         if "heard" in e:
             text = e["heard"]
-            now = analyse(" ".join(recent[-2:] + [text]))
+            now = analyse(f" {BREAK} ".join(recent[-2:] + [text]))
             now_opts = [[o.key, o.label] for o in now.options]
             print(f"{t}  heard: {text}")
             print(f"          read then: {fmt(e.get('read'))}")

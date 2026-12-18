@@ -316,3 +316,43 @@ def test_learning_mode_is_developer_only(qapp, tmp_path, monkeypatch):
     monkeypatch.delenv("HANDSFREE_IVR_LEARNING")
     cfg.intelligence.dev_learning = True                     # config.toml
     assert eng.learning_mode()
+
+
+# Phrases from a real learning-mode call to FedEx (2026-12-18 16:30), in order.
+FEDEX_1630 = [
+    "sorry about that let's try something different what can i help you with you can say schedule of "
+    "pick up get a shipment from a fedex location shipments status than delivery information billing and payments",
+    "find a fedex location get rates for say more option",
+    "sorry please choose one of the following options or t and the corresponding number one schedule of "
+    "pick up from my address",
+    "to pick up my package from a fedex location",
+    "three shipments status and delivery information for billing and payments",
+    "five find a fedex location",
+    "six get rates or seven more options",
+]
+
+
+def test_fedex_learning_call_reads_all_seven(qapp):
+    from intelligence.ivr_session import IvrSession
+
+    class Rec:
+        def accept(self, p): return False
+        def partial(self): return ""
+        def final(self): return ""
+    s = IvrSession(lambda r: Rec(), "+18004633339", 16000)
+    for text in FEDEX_1630:
+        s._on_heard(text)
+    s._on_partial("sorry i still didn't get that please t and the number of the option you'd like")
+    got = {k: o.label for k, o in s.options.items()}
+    assert got == {"1": "schedule of pick up from my address",
+                   "2": "pick up my package from a fedex location",
+                   "3": "shipments status and delivery information",
+                   "4": "billing and payments", "5": "find a fedex location",
+                   "6": "get rates", "7": "more options"}
+    s.stop()
+
+
+def test_choose_one_of_is_not_a_key():
+    from intelligence.ivr import parse_menu
+    assert parse_menu("find a fedex location get rates for say more option sorry please "
+                      "choose one of the following options") == []

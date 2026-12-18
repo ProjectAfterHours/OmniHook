@@ -119,7 +119,8 @@ class IvrSession(QObject):
     def _context(self, text: str) -> str:
         """A menu is often split across phrase breaks ("…three shipment status"
         | "four billing…"): read the new text together with the last few."""
-        return " ".join(list(self._recent) + [text])
+        from intelligence.ivr import BREAK
+        return f" {BREAK} ".join(list(self._recent) + [text])
 
     def _on_heard(self, text: str):
         self.utterances += 1
