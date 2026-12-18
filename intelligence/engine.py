@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 import threading
 
-from PyQt6.QtCore import QObject, pyqtSignal
+from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from core.intelligence import registry
 from intelligence import models
@@ -67,6 +67,7 @@ class IntelligenceEngine(QObject):
         if want and current is not self.voice:
             registry.set_voice_provider(self.voice)
             logger.info("Voice dialing ready (offline, %s)", self.spec.title)
+            QTimer.singleShot(3000, self.voice.warm)     # after startup settles
         elif not want and current is self.voice:
             registry.set_voice_provider(None)
         self.voice.save_transcripts = self.cfg.intelligence.save_transcripts

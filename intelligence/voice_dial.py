@@ -24,6 +24,7 @@ class VoiceDial(QObject):
     intent = pyqtSignal(object)               # DialIntent
     partial = pyqtSignal(str)
     _done = pyqtSignal(str)
+    _opened = pyqtSignal()
 
     def __init__(self, provider, contacts: Callable[[], list], input_device: Callable[[], str],
                  in_call: Callable[[], bool], listen=mic.listen, parent=None):
@@ -41,6 +42,7 @@ class VoiceDial(QObject):
         self.save_transcripts = False
         self.last_transcript = ""
         self._done.connect(self._on_done)
+        self._opened.connect(self._on_opened)
         self._reset = QTimer(self, singleShot=True, interval=4000)
         self._reset.timeout.connect(lambda: self._set(VoiceState.READY))
 
@@ -49,7 +51,7 @@ class VoiceDial(QObject):
         return self._provider.available() and mic.available()
 
     def start(self) -> None:
-        if self.state in (VoiceState.LISTENING, VoiceState.PROCESSING):
+        if self.state in (VoiceState.STARTING, VoiceState.LISTENING, VoiceState.PROCESSING):
             self.cancel()
             return
         if self._in_call():
@@ -60,11 +62,29 @@ class VoiceDial(QObject):
             return
         self._reset.stop()
         self._cancel = threading.Event()
-        self._set(VoiceState.LISTENING)
+        self._set(VoiceState.STARTING)
         cancel, device = self._cancel, self._input()
         self._thread = threading.Thread(target=self._run, args=(cancel, device),
                                         name="voice-dial", daemon=True)
         self._thread.start()
+
+    def _on_opened(self):
+        if self.state == VoiceState.STARTING:
+            self._set(VoiceState.LISTENING)
+
+    def warm(self) -> None:
+        """Load the speech model in the background so the first use starts
+        listening at once (loading on first click delayed the microphone)."""
+        load = getattr(self._provider, "load", None)
+        if load is None:
+            return
+
+        def run():
+            try:
+                load()
+            except Exception:
+                logger.exception("Couldn't preload the speech model")
+        threading.Thread(target=run, name="voice-warm", daemon=True).start()
 
     def cancel(self) -> None:
         if self._cancel is not None:
@@ -75,8 +95,13 @@ class VoiceDial(QObject):
     def _run(self, cancel, device):
         try:
             rec = self._provider.new()
+            kw = {}
+            if self._listen is mic.listen or getattr(self._listen, "supports_on_open", False):
+                kw["on_open"] = lambda: (not cancel.is_set()) and self._opened.emit()
+            else:
+                self._opened.emit()          # test listeners: no real microphone
             text = self._listen(rec, device=device, cancel=cancel,
-                                on_partial=lambda p: self.partial.emit(p))
+                                on_partial=lambda p: self.partial.emit(p), **kw)
         except Exception:
             logger.exception("Voice recognition failed")
             text = None

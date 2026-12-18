@@ -101,6 +101,7 @@ class VoiceButton(IconButton):
 
     _TIPS = {
         VoiceState.READY: "Dial by voice (Ctrl+Shift+V)",
+        VoiceState.STARTING: "Getting ready… start talking when it says Listening",
         VoiceState.LISTENING: "Listening… click to stop",
         VoiceState.PROCESSING: "Working it out…",
         VoiceState.CONFIRM: "Check the number, then call",
@@ -151,7 +152,7 @@ class VoiceButton(IconButton):
     def _clicked(self):
         if not self._provider:
             return
-        if self.state in (VoiceState.LISTENING, VoiceState.PROCESSING):
+        if self.state in (VoiceState.STARTING, VoiceState.LISTENING, VoiceState.PROCESSING):
             self._provider.cancel()
         else:
             self._provider.start()
@@ -312,6 +313,7 @@ class NumberEntry(QWidget):
 
     _CHIP_TEXT = {
         VoiceState.READY: "Say a name or number",
+        VoiceState.STARTING: "Getting ready…",
         VoiceState.LISTENING: "Listening… click to stop",
         VoiceState.PROCESSING: "Working it out…",
         VoiceState.FAILED: "Didn't catch that. Try again",
@@ -323,7 +325,8 @@ class NumberEntry(QWidget):
         st = self.voice.state
         text = self._CHIP_TEXT.get(st)
         show = (not self.voice.isHidden() and text is not None
-                and (not self._raw or st in (VoiceState.LISTENING, VoiceState.PROCESSING)))
+                and (not self._raw or st in (VoiceState.STARTING, VoiceState.LISTENING,
+                                             VoiceState.PROCESSING)))
         self.voice_chip.setVisible(show)
         if show:
             self.voice_chip.setText(text)

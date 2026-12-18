@@ -87,3 +87,12 @@ def test_unknown():
 def test_number_intent():
     p = parse("dial plus forty four two oh seven nine four six oh nine five eight", C)
     assert p.kind == "number" and p.number == "+442079460958"
+
+
+def test_clipped_or_padded_start_still_understood():
+    from intelligence import intents
+    refs = [intents.ContactRef(1, "Bob Chen", (("Mobile", "+12165550123"),)),
+            intents.ContactRef(2, "Mom", (("Mobile", "+13305550143"),))]
+    for t in ("i'll bob chen", "uh call mom", "colin bob chen", "so call two one six five five five zero one two three"):
+        assert intents.parse(t, refs).kind in ("contact", "number"), t
+    assert intents.parse("what's the weather", refs).kind == "unknown"

@@ -99,7 +99,32 @@ def match_contacts(query: str, contacts: Iterable[ContactRef]) -> list:
     return out
 
 
+CALL_WORDS = {"call", "dial", "phone", "ring", "colin", "collin", "calling"}
+
+
 def parse(transcript: str, contacts: Iterable[ContactRef] = ()) -> Parsed:
+    contacts = list(contacts)
+    p = _parse(transcript, contacts)
+    if p.kind != "unknown":
+        return p
+    # The start of speech is easily clipped or padded ("i'll bob chen",
+    # "uh call mom", "colin bob chen" for "call in…"). Retry from just after
+    # a call word, then without the first one or two words.
+    words = transcript.lower().split()
+    tries = []
+    for i, w in enumerate(words[:3]):
+        if w in CALL_WORDS:
+            tries.append(words[i + 1:])
+    tries += [words[1:], words[2:]]
+    for rest in tries:
+        if len(rest) >= 1 and rest != words:
+            q = _parse(" ".join(rest), contacts)
+            if q.kind != "unknown":
+                return q
+    return p
+
+
+def _parse(transcript: str, contacts) -> Parsed:
     t = normalise(transcript)
     if not t:
         return Parsed("unknown")

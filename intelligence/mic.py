@@ -26,24 +26,38 @@ def available() -> bool:
 
 def listen(recognizer, device: str = "", max_seconds: float = 7.0, silence_after_speech: float = 1.2,
            cancel: Optional[threading.Event] = None, on_partial: Optional[Callable[[str], None]] = None,
-           popen=subprocess.Popen) -> str:
-    """Capture until the recognizer ends an utterance, silence, timeout or cancel."""
+           popen=subprocess.Popen, on_open: Optional[Callable[[], None]] = None) -> str:
+    """Capture until the recognizer ends an utterance, silence, timeout or cancel.
+
+    on_open() runs once the microphone is actually delivering audio, so the UI
+    says "Listening" only when speech will be heard."""
     cmd = ["parec", "--raw", "--format=s16le", f"--rate={SAMPLE_RATE}", "--channels=1",
            "--latency-msec=50", "--client-name=HandsFree voice"]
     if device:
         cmd.append(f"--device={device}")
     proc = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    started = time.monotonic()
+    t0 = time.monotonic()
+    started = t0
     last_change = started
     last_partial = ""
+    opened = False
+    why = "no audio"
     try:
         while True:
             if cancel is not None and cancel.is_set():
+                why = "cancelled"
                 return ""
             data = proc.stdout.read(CHUNK)
             if not data:
                 break
+            if not opened:
+                opened = True
+                started = last_change = time.monotonic()   # the 7 s starts now
+                logger.info("Voice: microphone open after %.2f s", started - t0)
+                if on_open:
+                    on_open()
             if recognizer.accept(data):
+                why = "end of phrase"
                 return recognizer.final()
             p = recognizer.partial()
             now = time.monotonic()
@@ -52,11 +66,14 @@ def listen(recognizer, device: str = "", max_seconds: float = 7.0, silence_after
                 if on_partial:
                     on_partial(p)
             if last_partial and now - last_change > silence_after_speech:
+                why = "silence after speech"
                 break
             if now - started > max_seconds:
+                why = "time limit, nothing heard" if not last_partial else "time limit"
                 break
         return recognizer.final()
     finally:
+        logger.info("Voice: stopped listening after %.1f s (%s)", time.monotonic() - started, why)
         proc.terminate()
         try:
             proc.wait(timeout=1)

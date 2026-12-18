@@ -23,6 +23,7 @@ from typing import Callable, Optional, Protocol
 
 class VoiceState(str, Enum):
     READY = "ready"
+    STARTING = "starting"              # opening the microphone / loading the model
     LISTENING = "listening"
     PROCESSING = "processing"
     CONFIRM = "confirm"                # a number/contact was recognised

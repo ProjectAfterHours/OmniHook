@@ -1,5 +1,7 @@
 """Speech model install/remove, voice-dial provider and engine (no audio, no network)."""
 import io
+import time
+import types
 import sys
 import threading
 import zipfile
@@ -118,7 +120,7 @@ def test_voice_number(qapp, monkeypatch):
     v, got, states = make_voice(qapp, "dial five five five one two one two", monkeypatch=monkeypatch)
     run(qapp, v)
     assert got[0].number == "5551212" and got[0].needs_confirmation
-    assert states[:3] == [VoiceState.LISTENING, VoiceState.PROCESSING, VoiceState.CONFIRM]
+    assert states[:4] == [VoiceState.STARTING, VoiceState.LISTENING, VoiceState.PROCESSING, VoiceState.CONFIRM]
 
 
 def test_voice_contact_with_type(qapp, monkeypatch):
@@ -246,3 +248,57 @@ def test_engine_ivr_lifecycle_and_panel(qapp, tmp_path, monkeypatch):
     assert e.ivr is None and taps[-1] is None and registry.call_panels() == []
     assert panel.status.text() == "Phone menu assistant is off"
     registry.clear()
+
+
+def test_voice_says_listening_only_once_mic_is_open(qapp):
+    """First use loads the model and opens the mic: show 'starting' until then."""
+    import threading
+    from core.intelligence import VoiceState
+    from intelligence import mic
+    from intelligence.voice_dial import VoiceDial
+
+    class Proc:
+        def __init__(self, *a, **k):
+            self.stdout = self
+            self.n = 0
+        def read(self, n):
+            gate.wait(2)
+            self.n += 1
+            return b"\0" * n if self.n < 3 else b""
+        def terminate(self): pass
+        def wait(self, timeout=None): pass
+
+    class Rec:
+        def accept(self, d): return False
+        def partial(self): return ""
+        def final(self): return ""
+
+    gate = threading.Event()
+    seen = []
+    listen = lambda rec, **kw: mic.listen(rec, popen=Proc, **kw)
+    listen.supports_on_open = True
+    v = VoiceDial(types.SimpleNamespace(new=lambda: Rec()), contacts=lambda: [],
+                  input_device=lambda: "", in_call=lambda: False, listen=listen)
+    v.state_changed.connect(seen.append)
+    v.start()
+    qapp.processEvents()
+    assert v.state == VoiceState.STARTING                # mic not delivering yet
+    gate.set()
+    for _ in range(200):
+        qapp.processEvents()
+        if VoiceState.FAILED in seen:
+            break
+        time.sleep(0.01)
+    assert seen[:3] == [VoiceState.STARTING, VoiceState.LISTENING, VoiceState.PROCESSING] or \
+        seen[:2] == [VoiceState.STARTING, VoiceState.LISTENING]
+    assert VoiceState.FAILED in seen                     # heard nothing
+
+
+def test_warm_preloads_model(qapp):
+    import threading
+    from intelligence.voice_dial import VoiceDial
+    loaded = threading.Event()
+    v = VoiceDial(types.SimpleNamespace(load=loaded.set, new=lambda: None), contacts=lambda: [],
+                  input_device=lambda: "", in_call=lambda: False)
+    v.warm()
+    assert loaded.wait(2)
