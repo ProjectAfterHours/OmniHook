@@ -38,6 +38,14 @@ class IvrPanel(QWidget):
         v.setSpacing(8)
         self.status = label("Listening for menu options…", "caption", wrap=True)
         v.addWidget(self.status)
+        # What it's hearing right now: shows the assistant is working and, when
+        # no options appear, why (e.g. a menu that wants you to say your choice).
+        self.caption = label("", "caption", wrap=True)
+        self.caption.setObjectName("IvrCaption")
+        self.caption.setAccessibleName("What the phone menu is saying")
+        self.caption.setMaximumHeight(self.caption.fontMetrics().lineSpacing() * 3 + 4)
+        self.caption.hide()
+        v.addWidget(self.caption)
         self.prompt = label("", "", wrap=True)
         self.prompt.setObjectName("IvrPrompt")
         v.addWidget(self.prompt)
@@ -57,14 +65,34 @@ class IvrPanel(QWidget):
         if s is self._session:
             return
         if self._session is not None:
-            try:
-                self._session.changed.disconnect(self.refresh)
-            except (TypeError, RuntimeError):
-                pass
+            for sig, slot in ((self._session.changed, self.refresh),
+                              (self._session.caption_changed, self._show_caption)):
+                try:
+                    sig.disconnect(slot)
+                except (TypeError, RuntimeError):
+                    pass
         self._session = s
         if s is not None:
             s.changed.connect(self.refresh)
+            s.caption_changed.connect(self._show_caption)
         self.refresh()
+        self._show_caption()
+
+    def _show_caption(self):
+        s = self._session
+        text = getattr(s, "caption", "") if s is not None else ""
+        if not text:
+            self.caption.hide()
+            return
+        # keep the end of a long line: that's the part being said now
+        words = text.split()
+        if len(words) > 28:
+            text = "… " + " ".join(words[-28:])
+        self.caption.setText(f"\u201c{text}\u201d")
+        self.caption.show()
+        if s is not None and not s.options and not s.on_hold and s.utterances >= 2:
+            self.status.setText("Hearing the menu, but no \u201cpress a number\u201d choices yet. "
+                                "If it asks you to say what you need, just speak.")
 
     def refresh(self):
         s = self._session
@@ -84,6 +112,9 @@ class IvrPanel(QWidget):
         if s.on_hold:
             wait = f" · about {s.wait_minutes} min" if s.wait_minutes else ""
             self.status.setText(f"On hold{wait}. Stay on the line; you'll hear when someone answers.")
+        elif not opts and s.utterances >= 2:
+            self.status.setText("Hearing the menu, but no \u201cpress a number\u201d choices yet. "
+                                "If it asks you to say what you need, just speak.")
         elif not opts:
             self.status.setText("Listening for menu options…")
         elif live:

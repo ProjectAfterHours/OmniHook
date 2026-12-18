@@ -31,7 +31,9 @@ class OptionView:
 
 class IvrSession(QObject):
     changed = pyqtSignal()
+    caption_changed = pyqtSignal()       # live "what it hears" line (on screen only)
     _heard = pyqtSignal(str)
+    _partial = pyqtSignal(str)
 
     def __init__(self, recognizer_factory: Callable, number: str, rate: int,
                  store=None, learn: bool = True, keep_transcripts: bool = False, parent=None):
@@ -44,11 +46,14 @@ class IvrSession(QObject):
         self.on_hold = False
         self.wait_minutes: Optional[int] = None
         self.utterances = 0
+        self.caption = ""                # last thing heard, digit runs removed
+        self._last_partial_at = 0.0
         self.started = time.monotonic()
         self.tap = PcmTap(rate=rate)
         self._rec = recognizer_factory(rate)
         self._worker = TapWorker(self.tap, self._feed, name="ivr-listener")
         self._heard.connect(self._on_heard)
+        self._partial.connect(self._on_partial)
         self._load_known()
 
     # lifecycle
@@ -66,10 +71,18 @@ class IvrSession(QObject):
             text = self._rec.final()
             if text:
                 self._heard.emit(text)
+        else:
+            now = time.monotonic()
+            if now - self._last_partial_at > 0.4:
+                self._last_partial_at = now
+                p = self._rec.partial()
+                if p:
+                    self._partial.emit(p)
 
     # main thread
     def _on_heard(self, text: str):
         self.utterances += 1
+        self._set_caption(text)
         if self.keep:
             logger.info("Menu heard: %r", text)
         self.apply(analyse(text))
@@ -93,6 +106,16 @@ class IvrSession(QObject):
             self.wait_minutes, changed = h.wait_minutes, True
         if changed:
             self.changed.emit()
+
+    def _on_partial(self, text: str):
+        self._set_caption(text)
+
+    def _set_caption(self, text: str):
+        from intelligence.ivr import redact
+        c = redact(text.strip())
+        if c and c != self.caption:
+            self.caption = c
+            self.caption_changed.emit()
 
     def key_pressed(self, key: str):
         """The user pressed a key: if it picked a menu option, a new menu follows."""

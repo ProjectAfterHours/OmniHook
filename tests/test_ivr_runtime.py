@@ -185,3 +185,35 @@ def test_read_menu_now_starts_for_this_call_only(qapp, tmp_path):
     st.set("call", CallInfo(phase=CallPhase.ACTIVE, number="+18004624726", direction="outgoing"))
     assert eng.ivr is None                                 # next call asks again
     st.set("call", CallInfo())
+
+
+def test_session_caption_redacts_and_panel_explains_no_options(qapp):
+    from intelligence.ivr_session import IvrSession
+
+    class Rec:
+        def __init__(self): self.n = 0
+        def accept(self, pcm): return False
+        def partial(self): return ""
+        def final(self): return ""
+
+    s = IvrSession(lambda r: Rec(), "", 16000)
+    s._on_heard("thank you for calling please say what you need")
+    assert s.caption == "thank you for calling please say what you need" and not s.options
+    s._on_partial("your account number is one two three four five six")
+    assert "one two three" not in s.caption and s.caption.endswith("…")
+
+    import types
+    from ui.shell.components.ivr_panel import IvrPanel
+    from PyQt6.QtCore import QObject, pyqtSignal
+
+    class Eng(QObject):
+        session_changed = pyqtSignal()
+    eng = Eng()
+    eng.ivr = s
+    panel = IvrPanel(types.SimpleNamespace(), eng)
+    s._on_heard("in a few words tell me why you're calling")      # 2nd phrase, no options
+    assert not panel.caption.isHidden()
+    assert "no \u201cpress a number\u201d choices" in panel.status.text()
+    s._on_heard("for billing press one for technical support press two")
+    assert len(panel.buttons) == 2 or panel.list.count() == 2
+    s.stop()

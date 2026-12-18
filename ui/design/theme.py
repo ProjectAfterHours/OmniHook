@@ -246,6 +246,7 @@ QPushButton[kind="ivr"][person="true"] {{ border: 1px solid {p.success}; }}
 QPushButton[kind="ivr"][live="false"] {{ border-style: dashed; }}
 #IvrKey {{ background: {p.surface}; border-radius: 13px; font-weight: 700; min-height: 26px; }}
 #IvrPrompt {{ background: {p.accent_soft}; border-radius: 8px; padding: 8px; }}
+#IvrCaption {{ background: {p.surface_alt}; border-radius: 8px; padding: 6px 8px; font-style: italic; }}
 #MultiCall {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: 14px; }}
 #WaitingCall {{ background: {p.accent_soft}; border: 1px solid {p.accent}; border-radius: 14px; }}
 #CallRow {{ background: transparent; border-radius: 10px; }}
