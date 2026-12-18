@@ -24,6 +24,10 @@ def autostart_dir() -> Path:
 
 def exec_command(extra: str = "") -> str:
     cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'main.py'))}"
+    ui = os.environ.get("HANDSFREE_UI", "")
+    if ui in ("classic", "next"):
+        # keep the interface this instance was started with (--ui)
+        extra = f"--ui {ui} {extra}"
     return f"{cmd} {extra}".strip()
 
 

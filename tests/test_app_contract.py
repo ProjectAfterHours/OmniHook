@@ -565,3 +565,12 @@ class TestRepeatedRing:
         app._on_ring("+12165550123")
         assert len(_Popup.instances) == 2
         assert app._ringer.start.call_count == 2
+
+
+def test_launcher_keeps_ui_choice(monkeypatch):
+    from core.services import desktop
+    monkeypatch.setenv("HANDSFREE_UI", "next")
+    assert desktop.exec_command().endswith("main.py --ui next")
+    assert desktop.exec_command("--minimised").endswith("--ui next --minimised")
+    monkeypatch.delenv("HANDSFREE_UI")
+    assert desktop.exec_command().endswith("main.py")
