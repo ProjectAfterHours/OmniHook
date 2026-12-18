@@ -20,7 +20,7 @@ import subprocess
 import threading
 from typing import Optional
 
-from audio.sco_bridge import SCOBridge, SCOListener, _addr_from_device_path
+from audio.sco_bridge import SCOBridge, SCOListener, _addr_from_device_path, sco_fd_alive
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +54,11 @@ class AudioManager:
         self._pending_evt = threading.Event()
         self._call_wanted = False
         self._listener = SCOListener(self._on_sco_accepted, lambda: self._codec)
+        # Recovery when a link dies right at the start of a call (see _on_link_lost)
+        self._bridge.on_link_lost = self._on_link_lost
+        self._recovered = False
+        self._accept_count = 0
+        self._call_codec: int = self.CODEC_CVSD
 
     # ── Configuration (called by HandsFreeApp) ────────────────────────────────
 
@@ -79,6 +84,7 @@ class AudioManager:
 
     def _on_sco_accepted(self, fd: int, codec: int):
         with self._lock:
+            self._accept_count += 1
             if self._call_wanted:
                 start_now = True
             else:
@@ -169,18 +175,59 @@ class AudioManager:
 
         with self._lock:
             self._call_wanted = True
+            self._recovered = False
+            self._call_codec = codec
 
         # Preferred: the link the phone opened itself (wait briefly for it).
         if self._pending_evt.wait(timeout=3.0):
             fd, pcodec = self._take_pending()
             if fd >= 0:
-                logger.info("Using phone-initiated SCO link")
-                if self._start_fd(fd, pcodec):
-                    return
+                if not sco_fd_alive(fd):
+                    # The phone opened audio while the call was ringing and then
+                    # closed it again. Using it would give a silent call.
+                    logger.warning("The phone closed its audio link while the call was "
+                                   "ringing — connecting audio from this computer instead")
+                    try:
+                        os.close(fd)
+                    except OSError:
+                        pass
+                else:
+                    logger.info("Using phone-initiated SCO link")
+                    if self._start_fd(fd, pcodec):
+                        return
         if self._bridge.is_running:
             return   # accepted while we were waiting
+        self._connect_from_here(codec)
 
-        logger.info("Phone did not open SCO — connecting from our side")
+    RECOVER_WITHIN_S = 3.0      # a link that dies this soon after starting was stale
+    REOPEN_GRACE_S = 1.5        # give the phone this long to reopen it itself
+
+    def _on_link_lost(self, why: str, seconds_running: float):
+        """The phone side closed the audio link. If that happened right at the
+        start of a call that is still on, the link was stale: recover once.
+        Later drops (e.g. audio moved to the handset on purpose) are left alone."""
+        with self._lock:
+            if not self._call_wanted or self._recovered or seconds_running > self.RECOVER_WITHIN_S:
+                return
+            self._recovered = True
+            accepts = self._accept_count
+            codec = self._call_codec
+        threading.Thread(target=self._recover, args=(accepts, codec, why),
+                         daemon=True, name="SCO-Recover").start()
+
+    def _recover(self, accepts_before: int, codec: int, why: str):
+        import time as _time
+        _time.sleep(self.REOPEN_GRACE_S)
+        with self._lock:
+            if not self._call_wanted or self._accept_count != accepts_before \
+                    or self._bridge.is_running:
+                return          # call ended, or the phone reopened audio itself
+        logger.warning("Call audio dropped right after it started (%s) — reconnecting "
+                       "from this computer", why)
+        self._connect_from_here(codec)
+
+    def _connect_from_here(self, codec: int):
+        logger.info("Connecting call audio (SCO) from our side")
         try:
             ok = self._bridge.start(
                 device_path=self._device_path,

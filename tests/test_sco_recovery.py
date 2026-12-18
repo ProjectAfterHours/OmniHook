@@ -1,0 +1,134 @@
+"""A phone-opened audio link that dies before/at answer must not give a silent call."""
+import os
+import socket
+import threading
+import time
+
+import audio.manager as am
+import audio.sco_bridge as sb
+
+
+def test_fd_alive_detects_closed_peer():
+    a, b = socket.socketpair()
+    # socketpair isn't SCO, so the options check fails: stub it to test the poll part
+    orig = sb.sco_fd_alive
+    assert not orig(-1)
+    b.close()
+    assert not orig(a.fileno())                         # peer hung up → dead
+    a.close()
+
+
+class FakeBridge:
+    def __init__(self):
+        self.is_running = False
+        self.started_fd = []
+        self.started_here = []
+        self.on_link_lost = None
+
+    def start_with_fd(self, fd, codec, out, inp):
+        self.started_fd.append(fd)
+        self.is_running = True
+        return True
+
+    def start(self, **kw):
+        self.started_here.append(kw["codec"])
+        self.is_running = True
+        return True
+
+    def stop(self):
+        self.is_running = False
+
+    def link_info(self):
+        return {}
+
+
+def manager(monkeypatch):
+    monkeypatch.setattr(am, "SCOBridge", FakeBridge)
+    m = am.AudioManager()
+    m._device_path = "/org/bluez/hci0/dev_0A_1B_2C_3D_4E_5F"
+    monkeypatch.setattr(m, "_apply_volume", lambda: None)
+    return m
+
+
+def test_dead_pending_link_falls_back_to_our_side(monkeypatch):
+    m = manager(monkeypatch)
+    a, b = socket.socketpair()
+    fd = os.dup(a.fileno())
+    a.close()
+    m._on_sco_accepted(fd, m.CODEC_MSBC)                 # opened while ringing
+    monkeypatch.setattr(am, "sco_fd_alive", lambda f: False)   # …and closed again
+    m.on_call_started(m.CODEC_MSBC)
+    assert m._bridge.started_fd == [] and m._bridge.started_here == [m.CODEC_MSBC]
+    b.close()
+
+
+def test_live_pending_link_is_used(monkeypatch):
+    m = manager(monkeypatch)
+    a, b = socket.socketpair()
+    fd = os.dup(a.fileno())
+    m._on_sco_accepted(fd, m.CODEC_MSBC)
+    monkeypatch.setattr(am, "sco_fd_alive", lambda f: True)
+    m.on_call_started(m.CODEC_MSBC)
+    assert m._bridge.started_fd == [fd] and m._bridge.started_here == []
+    a.close(); b.close()
+
+
+def test_early_drop_recovers_once(monkeypatch):
+    m = manager(monkeypatch)
+    m.REOPEN_GRACE_S = 0.05
+    monkeypatch.setattr(am, "sco_fd_alive", lambda f: True)
+    m._on_sco_accepted(os.dup(0), m.CODEC_MSBC)
+    m.on_call_started(m.CODEC_MSBC)
+    m._bridge.is_running = False                          # link died at once
+    m._on_link_lost("send failed", 0.1)
+    time.sleep(0.2)
+    assert m._bridge.started_here == [m.CODEC_MSBC]
+    m._bridge.is_running = False
+    m._on_link_lost("send failed", 0.1)                   # only once per call
+    time.sleep(0.2)
+    assert m._bridge.started_here == [m.CODEC_MSBC]
+
+
+def test_late_drop_is_left_alone(monkeypatch):
+    """Audio moved to the handset mid-call: don't pull it back."""
+    m = manager(monkeypatch)
+    m.REOPEN_GRACE_S = 0.05
+    m._call_wanted = True
+    m._on_link_lost("remote closed", 45.0)
+    time.sleep(0.2)
+    assert m._bridge.started_here == []
+
+
+def test_phone_reopening_itself_wins(monkeypatch):
+    m = manager(monkeypatch)
+    m.REOPEN_GRACE_S = 0.1
+    m._call_wanted = True
+    m._on_link_lost("send failed", 0.2)
+    m._on_sco_accepted(os.dup(0), m.CODEC_MSBC)          # phone reopens within the grace
+    time.sleep(0.3)
+    assert m._bridge.started_here == []
+
+
+def test_no_recovery_after_call_ended(monkeypatch):
+    m = manager(monkeypatch)
+    m.REOPEN_GRACE_S = 0.1
+    m._call_wanted = True
+    m._on_link_lost("send failed", 0.2)
+    m.on_call_ended()
+    time.sleep(0.3)
+    assert m._bridge.started_here == []
+
+
+def test_bridge_reports_link_lost_with_runtime(monkeypatch):
+    b = sb.SCOBridge()
+    got = []
+    b.on_link_lost = lambda why, ran: got.append((why, ran))
+    b._running = True
+    b._started_at = time.monotonic() - 0.5
+    monkeypatch.setattr(b, "_stop_if_current", lambda gen: None)
+    b._on_link_closed("send failed")
+    for _ in range(50):
+        if got:
+            break
+        time.sleep(0.01)
+    assert got and got[0][0] == "send failed" and 0.4 < got[0][1] < 2

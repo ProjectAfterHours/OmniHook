@@ -143,6 +143,10 @@ class SCOBridge:
         # Optional non-blocking listener on decoded remote audio
         # (intelligence.tap.PcmTap.offer). Never blocks the SCO loop.
         self.rx_tap = None
+        # Called as on_link_lost(why, seconds_running) when the phone side
+        # closes the link unexpectedly (not on our own stop).
+        self.on_link_lost = None
+        self._started_at = 0.0
         # Set True when mSBC decode fails; subsequent calls use CVSD directly.
         # Cleared automatically when the app upgrades (new version may have fixed mSBC).
         from core.config import load_pref, save_pref
@@ -345,6 +349,8 @@ class SCOBridge:
         from audio import msbc as _msbc
         from bluetooth.at_handler import CODEC_MSBC
         use_msbc = (codec == CODEC_MSBC)
+        import time as _time
+        self._started_at = _time.monotonic()
 
         if use_msbc and not _msbc.AVAILABLE:
             logger.warning(
@@ -699,14 +705,24 @@ class SCOBridge:
     def _on_link_closed(self, why: str):
         if not self._running:
             return              # we are stopping on purpose (hang-up) — not an error
-        logger.info("SCO link closed (%s)", why)
+        import time as _time
+        ran = _time.monotonic() - self._started_at if self._started_at else 0.0
+        logger.info("SCO link closed (%s) after %.1f s", why, ran)
         if self._running:
             # Phone dropped SCO (e.g. audio moved to handset). Release pacat
             # so the next accepted link can start cleanly.
-            threading.Thread(
-                target=self._stop_if_current, args=(self._gen,),
-                daemon=True, name="SCO-Stop",
-            ).start()
+            gen = self._gen
+
+            def stop_then_report():
+                self._stop_if_current(gen)
+                cb = self.on_link_lost
+                if cb is not None:
+                    try:
+                        cb(why, ran)
+                    except Exception:
+                        logger.exception("on_link_lost handler failed")
+
+            threading.Thread(target=stop_then_report, daemon=True, name="SCO-Stop").start()
 
     # ── CVSD (8 kHz, kernel handles codec) ────────────────────────────────────
 
@@ -1014,6 +1030,37 @@ def _shrink_playback_pipe(proc):
         os.set_blocking(fd, False)
     except Exception:
         pass
+
+
+def sco_fd_alive(fd: int) -> bool:
+    """False if a connected SCO fd has already been closed by the phone/controller.
+
+    Checks for hang-up/error without reading or blocking, then that the socket
+    can still report its SCO options (a disconnected SCO socket can't).
+    """
+    if fd < 0:
+        return False
+    try:
+        p = select.poll()
+        p.register(fd, select.POLLIN | select.POLLERR | select.POLLHUP
+                   | getattr(select, "POLLRDHUP", 0))
+        for _fd, ev in p.poll(0):
+            if ev & (select.POLLERR | select.POLLHUP | select.POLLNVAL
+                     | getattr(select, "POLLRDHUP", 0)):
+                return False
+    except (OSError, ValueError):
+        return False
+    try:
+        s = socket.socket(fileno=os.dup(fd))
+    except OSError:
+        return False
+    try:
+        raw = s.getsockopt(_SOL_SCO, _SCO_OPTIONS, 2)
+        return isinstance(raw, (bytes, bytearray)) and len(raw) >= 2
+    except OSError:
+        return False
+    finally:
+        s.close()
 
 
 def _sco_socket_mtu(sock) -> int:
