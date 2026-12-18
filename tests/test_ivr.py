@@ -148,3 +148,24 @@ def test_spoken_number_not_read_as_menu_keys():
          "your account number is one two three four five six seven")
     assert {o.key: o.label for o in parse_menu(t)} == {"3": "shipment status",
                                                        "4": "billing and payments"}
+
+
+def test_spoken_choices_fedex():
+    from intelligence.ivr import parse_say
+    assert parse_say(
+        "sorry about that let's try something different what can i help you with you can say schedule "
+        "of pick up get a shipment from a fedex location shipments status than delivery information "
+        "billing and payments") == ["schedule of pick up", "get a shipment from a fedex location",
+                                    "shipments status than delivery information", "billing and payments"]
+    assert parse_say("for example you could say find the nearest fedex location or i'm one of") == \
+        ["find the nearest fedex location"]                      # cut-off tail dropped
+    assert parse_say("you can also say technical support fedex office water supplies claims get the "
+                     "status of a pick up cancel a pick up for say even more options")[-3:] == \
+        ["get the status of a pick up", "cancel a pick up", "more options"]
+    assert parse_say("for billing press one for sales press two") == []
+
+
+def test_spoken_choice_verb_keeps_its_object():
+    from intelligence.ivr import parse_say
+    assert parse_say("you can say find a fedex location get rates or say more options") == \
+        ["find a fedex location", "get rates", "more options"]

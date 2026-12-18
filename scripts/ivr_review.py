@@ -50,6 +50,8 @@ def show(path: Path) -> None:
                 extra.append(f"asks for: {e['prompt']}")
             if e.get("hold"):
                 extra.append("on hold")
+            if e.get("say"):
+                extra.append("you can say: " + " | ".join(e["say"]))
             if e.get("wait_minutes"):
                 extra.append(f"wait {e['wait_minutes']} min")
             if extra:

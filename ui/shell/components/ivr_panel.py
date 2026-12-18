@@ -52,6 +52,16 @@ class IvrPanel(QWidget):
         self.list = QVBoxLayout()
         self.list.setSpacing(6)
         v.addLayout(self.list)
+        # Spoken choices: things to say aloud (we can't say them for you)
+        self.say_title = label("You can say", "caption")
+        self.say_title.setObjectName("IvrSayTitle")
+        self.say = label("", "", wrap=True)
+        self.say.setObjectName("IvrSay")
+        self.say.setTextFormat(Qt.TextFormat.PlainText)
+        self.say.setAccessibleName("Things you can say to this phone menu")
+        for w in (self.say_title, self.say):
+            w.hide()
+            v.addWidget(w)
         v.addStretch(1)
         self.foot = label("Only the other side is listened to. Nothing is recorded.", "caption", wrap=True)
         v.addWidget(self.foot)
@@ -90,7 +100,8 @@ class IvrPanel(QWidget):
             text = "… " + " ".join(words[-28:])
         self.caption.setText(f"\u201c{text}\u201d")
         self.caption.show()
-        if s is not None and not s.options and not s.on_hold and s.utterances >= 2:
+        if s is not None and not s.options and not s.on_hold and s.utterances >= 2 \
+                and not getattr(s, "say", None):
             self.status.setText("Hearing the menu, but no \u201cpress a number\u201d choices yet. "
                                 "If it asks you to say what you need, just speak.")
 
@@ -106,6 +117,8 @@ class IvrPanel(QWidget):
         if s is None:
             self.status.setText("Phone menu assistant is off")
             self.prompt.hide()
+            self.say_title.hide()
+            self.say.hide()
             return
         opts = s.sorted_options()
         live = any(o.live for o in opts)
@@ -131,6 +144,14 @@ class IvrPanel(QWidget):
             self.prompt.hide()
         for o in opts:
             self.list.addWidget(self._option(o))
+        say = list(getattr(s, "say", []) or [])
+        self.say_title.setVisible(bool(say))
+        self.say.setVisible(bool(say))
+        if say:
+            self.say.setText("\n".join(f"\u201c{c[:1].upper() + c[1:]}\u201d" for c in say))
+            if not opts and not s.on_hold:
+                self.status.setText("This menu understands speech. Say one of these, "
+                                    "or describe what you need.")
 
     def _option(self, o) -> QWidget:
         b = QPushButton()

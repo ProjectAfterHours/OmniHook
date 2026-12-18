@@ -53,6 +53,7 @@ class IvrSession(QObject):
         self.wait_minutes: Optional[int] = None
         self.utterances = 0
         self.caption = ""                # last thing heard, digit runs removed
+        self.say: list[str] = []         # spoken choices offered ("you can say …")
         from collections import deque
         self._recent = deque(maxlen=self.CONTEXT_PHRASES)
         self._last_partial_at = 0.0
@@ -131,12 +132,15 @@ class IvrSession(QObject):
         ctx = analyse(self._context(text))
         if len(ctx.options) > len(h.options):
             h.options = ctx.options
+        if len(ctx.say) > len(h.say):
+            h.say = ctx.say
         if self.review_dir is not None:
             from intelligence.ivr import redact
             self.review.append({"t": self._t(), "heard": redact(text),
                                 "read": [[o.key, o.label] for o in h.options],
                                 "prompt": h.prompt.what if h.prompt else None,
-                                "hold": h.on_hold, "wait_minutes": h.wait_minutes})
+                                "hold": h.on_hold, "wait_minutes": h.wait_minutes,
+                                "say": h.say})
         self._recent.append(text)
         self.apply(h)
 
@@ -152,6 +156,8 @@ class IvrSession(QObject):
                     self.store.remember(self.number, self.path, h.options)
                 except Exception:
                     logger.exception("Couldn't save phone menu")
+        if h.say and h.say != self.say:
+            self.say, changed = list(h.say), True
         if h.prompt is not None:
             self.prompt, changed = h.prompt, True
         if h.on_hold != self.on_hold and (h.on_hold or h.options):
@@ -166,8 +172,8 @@ class IvrSession(QObject):
         time, so show options as they're read (saved once the phrase ends)."""
         self._set_caption(text)
         ctx = analyse(self._context(text))
-        if ctx.options:
-            self.apply(Heard(options=ctx.options), learn=False)
+        if ctx.options or ctx.say:
+            self.apply(Heard(options=ctx.options, say=ctx.say), learn=False)
 
     def _set_caption(self, text: str):
         from intelligence.ivr import redact
@@ -185,6 +191,7 @@ class IvrSession(QObject):
                                 "caption": self.caption})
         if key in self.options and not self.options[key].repeat:
             self._recent.clear()          # a new menu starts; don't mix in the old one
+            self.say = []
             self.path = f"{self.path}>{key}" if self.path else key
             self.options = {}
             self.prompt = None

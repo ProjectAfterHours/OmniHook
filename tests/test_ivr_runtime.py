@@ -356,3 +356,35 @@ def test_choose_one_of_is_not_a_key():
     from intelligence.ivr import parse_menu
     assert parse_menu("find a fedex location get rates for say more option sorry please "
                       "choose one of the following options") == []
+
+
+def test_panel_shows_spoken_choices(qapp):
+    import types
+    from PyQt6.QtCore import QObject, pyqtSignal
+    from intelligence.ivr_session import IvrSession
+    from ui.shell.components.ivr_panel import IvrPanel
+
+    class Rec:
+        def accept(self, p): return False
+        def partial(self): return ""
+        def final(self): return ""
+
+    class Eng(QObject):
+        session_changed = pyqtSignal()
+    s = IvrSession(lambda r: Rec(), "", 16000)
+    eng = Eng()
+    eng.ivr = s
+    panel = IvrPanel(types.SimpleNamespace(), eng)
+    s._on_heard(FEDEX_1630[0])
+    s._on_heard(FEDEX_1630[1])
+    assert not panel.say.isHidden()
+    assert "\u201cBilling and payments\u201d" in panel.say.text()
+    assert "\u201cFind a fedex location\u201d" in panel.say.text()
+    assert "understands speech" in panel.status.text()
+    s.key_pressed("1")                     # not an offered key: list stays
+    for t in FEDEX_1630[2:]:
+        s._on_heard(t)
+    assert len(panel.buttons) == 7 or panel.list.count() == 7
+    s.key_pressed("7")                     # new menu: choices clear
+    assert s.say == [] and panel.say.isHidden()
+    s.stop()

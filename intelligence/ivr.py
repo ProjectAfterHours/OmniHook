@@ -12,7 +12,7 @@ runs, so account or card numbers read back by the system aren't stored.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 KEY_WORDS = {"zero": "0", "oh": "0", "one": "1", "two": "2", "three": "3", "four": "4",
@@ -72,6 +72,7 @@ class Heard:
     prompt: Optional[InputPrompt] = None
     on_hold: bool = False
     wait_minutes: Optional[int] = None
+    say: list = field(default_factory=list)      # spoken choices ("you can say …")
 
 
 def redact(text: str) -> str:
@@ -295,10 +296,73 @@ def _number(text: str) -> Optional[int]:
     return None
 
 
+# ── spoken choices ("you can say schedule a pickup, get rates, …") ──
+SAY_TRIGGER = re.compile(r"\b(?:you can (?:also )?say|you could (?:also )?say|you can ask for|"
+                         r"say something like|(?:for example|for instance) you (?:can|could) say|"
+                         r"just say|or say|for say)\b")
+# A new choice usually starts with an action or a common topic word.
+SAY_STARTS = {
+    "schedule", "get", "find", "track", "cancel", "pay", "make", "change", "report", "check",
+    "speak", "talk", "order", "return", "update", "open", "close", "activate", "reset", "ship",
+    "create", "request", "file", "start", "set", "add", "remove", "transfer", "buy", "book",
+    "billing", "shipment", "shipments", "claims", "claim", "technical", "account", "payments",
+    "payment", "tracking", "returns", "refund", "refunds", "sales", "appointments", "appointment",
+    "prescriptions", "balance", "hours", "directions", "rates", "more", "agent", "representative",
+    "operator", "something",
+}
+SAY_VERBS = {
+    "schedule", "get", "find", "track", "cancel", "pay", "make", "change", "report", "check",
+    "speak", "talk", "order", "return", "update", "open", "close", "activate", "reset", "ship",
+    "create", "request", "file", "start", "set", "add", "remove", "transfer", "buy", "book",
+}
+SAY_DANGLING = {"of", "a", "an", "the", "to", "for", "and", "or", "my", "your", "with", "from",
+                "on", "in", "at", "i'm", "i", "um", "uh", "you"}
+
+
+def parse_say(text: str) -> list[str]:
+    """Spoken choices after "you can say …", split where a new one starts."""
+    t = " ".join(w for w in text.lower().split() if w != BREAK)
+    out: list[str] = []
+    marks = list(SAY_TRIGGER.finditer(t))
+    for n, m in enumerate(marks):
+        end = marks[n + 1].start() if n + 1 < len(marks) else len(t)
+        seg = t[m.end():end].split()
+        trigger = m.group(0)
+        if trigger in ("or say", "for say") and seg:
+            seg = seg[:4]               # "or say more options" — short tail
+        cur: list[str] = []
+        for w in seg:
+            if w == "or":
+                if cur:
+                    out.append(" ".join(cur))
+                cur = []
+                continue
+            lone_verb = len(cur) == 1 and cur[0] in SAY_VERBS      # "get rates", not "get" | "rates"
+            if cur and not lone_verb and w in SAY_STARTS \
+                    and cur[-1] not in ("a", "the", "to", "my", "your", "of", "and"):
+                out.append(" ".join(cur))
+                cur = []
+            cur.append(w)
+        if cur:
+            out.append(" ".join(cur))
+    seen, clean = set(), []
+    for c in out:
+        ws = c.split()
+        if ws and ws[-1] in SAY_DANGLING:
+            continue                    # cut off mid-phrase ("i'm one of …")
+        c = redact(" ".join(ws))
+        if len(ws) >= 1 and not _is_filler(c) and c not in seen and len(ws) <= 8 \
+                and not (len(ws) == 1 and ws[0] not in SAY_STARTS and len(ws[0]) < 6):
+            seen.add(c)
+            clean.append(c)
+    return clean
+
+
 def analyse(text: str) -> Heard:
     t = re.sub(r"[^\w\s']", " ", text.lower())
     t = re.sub(r"\s+", " ", t).strip()
     h = Heard(options=parse_menu(t))
+    h.say = parse_say(t)
     m = INPUT.search(t)
     if m and MENU_CHOICE.search(m.group("what")):
         m = None             # "enter the corresponding number" = pick a menu key, not data
