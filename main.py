@@ -112,9 +112,26 @@ def check_dependencies():
         sys.exit(1)
 
 
+def _enable_crash_traces():
+    """On a hard crash (segfault in Qt, the speech engine, …) write every
+    thread's Python stack to ~/.config/handsfree/crash.log and the terminal."""
+    import faulthandler
+    import time
+    try:
+        d = os.path.expanduser("~/.config/handsfree")
+        os.makedirs(d, exist_ok=True)
+        f = open(os.path.join(d, "crash.log"), "a", buffering=1)
+        f.write(f"--- HandsFree started {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
+        faulthandler.enable(file=f, all_threads=True)
+        _enable_crash_traces.file = f          # keep it open for the life of the app
+    except OSError:
+        faulthandler.enable(all_threads=True)
+
+
 def main():
     args = parse_args()
     setup_logging(args.debug, args.log_file)
+    _enable_crash_traces()
     check_dependencies()
 
     from core.version import __version__
