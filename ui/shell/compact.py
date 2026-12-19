@@ -21,8 +21,9 @@ from ui.shell.keypad import Keypad
 from ui.shell.pages.dialer import DialController
 from ui.shell.widgets import Avatar, IconButton, label
 
-SIZE = (340, 560)
+SIZE = (340, 610)          # fits a typed number, one match and the keypad
 MAX_WIDTH = 400          # it's a compact window: never stretches (or reopens) wide
+MAX_HEIGHT = 680         # taller only opens an empty gap above the keypad
 
 
 def keep_above_supported() -> bool:
@@ -39,8 +40,8 @@ class CompactWindow(QWidget):
         self.ctx = ctx
         self.setObjectName("Shell")
         self.setWindowTitle("HandsFree")
-        self.setMinimumSize(300, 480)
-        self.setMaximumWidth(MAX_WIDTH)
+        self.setMinimumWidth(300)   # the minimum height comes from the contents
+        self.setMaximumSize(MAX_WIDTH, MAX_HEIGHT)
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 12, 16, 16)
         v.setSpacing(10)
@@ -148,8 +149,9 @@ class CompactWindow(QWidget):
         geo = QSettings("HandsFree", "HandsFree").value("compact/geometry")
         if isinstance(geo, QByteArray) and not geo.isEmpty():
             self.restoreGeometry(geo)
-            if self.width() >= MAX_WIDTH:         # saved wide, before there was a limit
-                self.resize(SIZE[0], self.height())
+            # saved wide or tall, before there were limits
+            self.resize(SIZE[0] if self.width() >= MAX_WIDTH else self.width(),
+                        SIZE[1] if self.height() >= MAX_HEIGHT else self.height())
         else:
             self.resize(*SIZE)
 
@@ -181,9 +183,15 @@ class CompactWindow(QWidget):
     # ── content ──
     def _fit_suggestions(self, *_):
         has = bool(self.entry.raw()) and bool(self.suggestions.items)
+        name = has and self.entry.is_name_query()
+        # Make room before the match appears, so the window never has to grow:
+        # smaller keys while a match shows, and one match with the keypad.
+        if not has:
+            self.suggestions.hide()          # (hide matches before the keypad returns)
+        self.keypad.set_key_size(46 if has else 54)
+        self.keypad.setVisible(not name)
+        self.suggestions.setFixedHeight(self.suggestions.preferred_height(2 if name else 1))
         self.suggestions.setVisible(has)
-        self.suggestions.setFixedHeight(self.suggestions.preferred_height(2))
-        self.keypad.setVisible(not (has and self.entry.is_name_query()))
 
     def _on_state(self, name):
         if name == "calls":

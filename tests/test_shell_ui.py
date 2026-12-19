@@ -946,14 +946,28 @@ def test_tray_dial_by_voice(shell, qapp):
 
 def test_compact_window_stays_narrow(shell, qapp):
     from PyQt6.QtCore import QSettings
-    from ui.shell.compact import MAX_WIDTH, SIZE
+    from ui.shell.compact import MAX_HEIGHT, MAX_WIDTH, SIZE
     w, *_ = shell
     c = w.compact
-    c.resize(900, 700)
-    assert c.width() <= MAX_WIDTH                  # can't be stretched wide
-    c.setMaximumWidth(16777215)                    # pretend a wide size was saved earlier
+    c.resize(900, 900)
+    assert c.width() <= MAX_WIDTH and c.height() <= MAX_HEIGHT   # can't be stretched
+    c.setMaximumSize(16777215, 16777215)           # pretend a big size was saved earlier
     c.resize(884, 755)
     QSettings("HandsFree", "HandsFree").setValue("compact/geometry", c.saveGeometry())
-    c.setMaximumWidth(MAX_WIDTH)
+    c.setMaximumSize(MAX_WIDTH, MAX_HEIGHT)
     c._restore()
-    assert c.width() == SIZE[0]
+    assert (c.width(), c.height()) == SIZE
+
+
+def test_compact_window_never_grows_while_typing(shell, qapp):
+    w, st, *_ = shell
+    connect(st)
+    c = w.compact
+    c.show()
+    c.resize(340, 610)
+    for t in ("3", "330555", "", "b", "bo", "bob", "", "2165", ""):
+        c.entry.set_number(t)
+        for _ in range(4):
+            qapp.processEvents()
+        assert c.height() == 610, t
+    c.hide()
