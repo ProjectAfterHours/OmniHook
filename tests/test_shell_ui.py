@@ -1226,3 +1226,19 @@ def test_bring_forward_reopens_a_window_behind_others(shell, qapp, monkeypatch):
     monkeypatch.setattr(w, "isActiveWindow", lambda: True)         # already in front
     w.bring_forward(w)
     assert events == []
+
+
+def test_tray_open_handsfree_goes_to_the_start_page(shell, qapp):
+    from ui.shell.tray import ShellTray
+    w, st, *_ = shell
+    t = ShellTray()
+    t.bind_state(st)
+    t.bind_shell(w)
+    w.cfg.ui.start_page = "contacts"
+    w.navigate("messages")
+    t._act_show.trigger()
+    assert w.stack.currentWidget() is w.pages["contacts"]
+    w.cfg.ui.start_page = "last"                         # "Last page used": stays put
+    w.navigate("messages")
+    t._act_show.trigger()
+    assert w.stack.currentWidget() is w.pages["messages"]

@@ -91,7 +91,7 @@ class ShellTray(TrayIcon):
         self._act_open_call.triggered.connect(lambda: window.present_call(force=True))
         self._act_mute_mic.triggered.connect(lambda: window.command("mute", not self._state.muted))
         self._act_show.triggered.disconnect()
-        self._act_show.triggered.connect(window.show_full)
+        self._act_show.triggered.connect(window.open_home)
         self._sync()
 
     def _sync(self):

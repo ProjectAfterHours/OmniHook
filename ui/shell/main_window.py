@@ -321,6 +321,16 @@ class ShellWindow(QWidget):
             self._show_call()
         self.show_and_raise()
 
+    def open_home(self):
+        """Tray › Open HandsFree: the window on its start page (Settings ›
+        Open on), not whatever page was last shown. During a call, the call."""
+        self.show_full()
+        if self.state.in_call:
+            return
+        start = self.cfg.ui.start_page if self.cfg.ui.start_page in self.START_PAGES else "recents"
+        if start != "last":
+            self.navigate(start)
+
     def _on_compact_closed(self):
         # Closing the compact window: keep running in the tray, or come back to the full window.
         if not (self.cfg.ui.close_to_tray and QSystemTrayIcon.isSystemTrayAvailable()):
