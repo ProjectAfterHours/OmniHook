@@ -10,6 +10,12 @@ click away in the same window.
 
 Built for Ubuntu and GNOME, and developed with a Google Pixel.
 
+![OmniHook's Contacts page: search, favorites and a contact's recent calls](docs/screenshots/contacts.png)
+
+| Compact dialer | Tray menu | Favorites |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/compact.png" width="260" alt="Compact dialer with suggestions and keypad"> | <img src="docs/screenshots/tray.png" width="230" alt="Tray menu"> | <img src="docs/screenshots/favorites.png" width="360" alt="Favorites page"> |
+
 ---
 
 ## Features
