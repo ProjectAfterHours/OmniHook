@@ -97,6 +97,12 @@ class SLCConnection:
         # Phone status indicators (battchg, signal, service, roam): name, value
         self._on_indicator = on_indicator
         self._dialing = False   # True while waiting for ATD response
+        # "Ask for HD voice": when the phone picks CVSD although we offer mSBC,
+        # tell it we'd rather have mSBC (AT+BAC=2) and let it choose again.
+        self._ag_codec_neg = False          # phone does codec negotiation
+        self._hd_asked_at = 0.0             # monotonic time of the last ask
+        self._hd_pending = False            # waiting for the phone's second choice
+        self._hd_timer: Optional[threading.Timer] = None
         # Multi-call: call-related events (ccwa, clip, ring_waiting, ciev) → (kind, dict)
         self._on_call_event = on_call_event
         # Response tracking after the SLC is up. The phone answers commands in
@@ -204,6 +210,65 @@ class SLCConnection:
             except Exception:
                 logger.exception("Command callback failed")
 
+    # ── Ask for HD voice ──────────────────────────────────────────────────────
+
+    HD_ASK_TIMEOUT_S = 1.5      # how long the phone gets to choose again
+    HD_ASK_EVERY_S = 60.0       # at most one ask per call setup
+    HD_RESTORE_AFTER_S = 5.0    # re-offer both codecs once audio is up
+
+    def _should_ask_for_hd(self) -> bool:
+        if not (self._ag_codec_neg and self._preferred_codec == "msbc"):
+            return False
+        if self._hd_pending or time.monotonic() - self._hd_asked_at < self.HD_ASK_EVERY_S:
+            return False
+        from core.config import load_pref
+        # Not when mSBC is known not to work on this adapter, or turned off.
+        if load_pref("msbc_transparent_failed", False) or not load_pref("ask_for_hd", True):
+            return False
+        return True
+
+    def _ask_for_hd(self):
+        self._hd_asked_at = time.monotonic()
+        self._hd_pending = True
+        logger.info("Phone picked standard voice (CVSD) — asking it for HD voice (mSBC)")
+        self._send(f"AT+BAC={AT.CODEC_MSBC}", self._hd_ask_answered)
+        self._hd_timer = threading.Timer(self.HD_ASK_TIMEOUT_S, self._hd_ask_gave_up,
+                                         args=("no new choice from the phone",))
+        self._hd_timer.daemon = True
+        self._hd_timer.start()
+
+    def _hd_ask_answered(self, ok: bool, _lines):
+        if not ok:
+            self._hd_ask_gave_up("the phone refused")
+
+    def _hd_ask_gave_up(self, why: str):
+        """The phone didn't choose again: keep its original choice (CVSD)."""
+        if not self._hd_pending:
+            return
+        logger.info("HD voice request: %s — staying on standard voice (CVSD)", why)
+        self._accept_codec(AT.CODEC_CVSD)
+
+    def _accept_codec(self, codec: int):
+        was_asking = self._hd_pending
+        self._hd_pending = False
+        if self._hd_timer:
+            self._hd_timer.cancel()
+            self._hd_timer = None
+        if was_asking and codec == AT.CODEC_MSBC:
+            logger.info("HD voice request: the phone switched to HD voice (mSBC)")
+        # Record the codec before confirming: the phone sets up SCO as
+        # soon as it sees AT+BCS, and the listener needs to know it.
+        if self._on_codec_negotiated:
+            self._on_codec_negotiated(codec)
+        self._send(AT.cmd_bcs_confirm(codec))
+        if was_asking:
+            # Offer both codecs again once the audio link is up, so a later
+            # call can still fall back to CVSD.
+            t = threading.Timer(self.HD_RESTORE_AFTER_S,
+                                lambda: self._send(AT.cmd_bac(self._preferred_codec)))
+            t.daemon = True
+            t.start()
+
     def send_tracked(self, cmd: str, waiter: Callable) -> int:
         return self._send(cmd, waiter)
 
@@ -303,6 +368,7 @@ class SLCConnection:
                 if event.kind == "brsf":
                     logger.debug("AG features: 0x%x", event.params.get("features", 0))
                     feats = event.params.get("features", 0)
+                    self._ag_codec_neg = bool(feats & (1 << 9))
                     self._emit_indicator("ag_features", feats)
                     # HD voice possible: AG does codec negotiation (bit 9) and we offer mSBC
                     self._emit_indicator("hd_capable",
@@ -425,11 +491,10 @@ class SLCConnection:
         elif event.kind == "bcs":
             codec = event.params.get("codec", AT.CODEC_CVSD)
             logger.info("Codec selected: %s", "mSBC" if codec == AT.CODEC_MSBC else "CVSD")
-            # Record the codec before confirming: the phone sets up SCO as
-            # soon as it sees AT+BCS, and the listener needs to know it.
-            if self._on_codec_negotiated:
-                self._on_codec_negotiated(codec)
-            self._send(AT.cmd_bcs_confirm(codec))
+            if codec == AT.CODEC_CVSD and self._should_ask_for_hd():
+                self._ask_for_hd()
+                return
+            self._accept_codec(codec)
 
         elif event.kind == "ok" and self._dialing:
             self._dialing = False  # ATD accepted
