@@ -83,6 +83,8 @@ def apply_update_linux():
     A small shell script does the git pull after this process exits so
     we're not pulling while files we depend on are loaded.
     """
+    if not UPDATES_ENABLED:
+        return
     root = _repo_root()
 
     fd, script = tempfile.mkstemp(suffix=".sh", prefix="handsfree_upd_")
@@ -106,6 +108,15 @@ def apply_update_linux():
 
 # ── QThread workers ───────────────────────────────────────────────────────────
 
+# OmniHook: the in-app updater is off. It checked the original HandsFree
+# project's releases and updated with `git pull origin main`, which would
+# replace OmniHook with upstream HandsFree. Updates come from the .deb
+# (or a git pull the user runs in their own copy).
+UPDATES_ENABLED = False
+UPDATES_OFF_MESSAGE = ("OmniHook doesn't update itself: install the new .deb, "
+                       "or run git pull in your copy of the source.")
+
+
 class UpdateChecker(QThread):
     """Non-blocking update check — create, connect signals, call start()."""
     update_available = pyqtSignal(dict)
@@ -113,6 +124,9 @@ class UpdateChecker(QThread):
     check_failed     = pyqtSignal(str)
 
     def run(self):
+        if not UPDATES_ENABLED:
+            self.check_failed.emit(UPDATES_OFF_MESSAGE)
+            return
         try:
             info = check_for_update()
             if info:
@@ -129,6 +143,9 @@ class UpdateApplier(QThread):
     failed   = pyqtSignal(str)
 
     def run(self):
+        if not UPDATES_ENABLED:
+            self.failed.emit(UPDATES_OFF_MESSAGE)
+            return
         try:
             root = _repo_root()
             result = subprocess.run(

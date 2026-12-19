@@ -79,7 +79,7 @@ class UIConfig:
     call_popup_timeout_seconds: int = 30
     theme: str = "VS Code Dark"       # legacy (classic UI)
     theme_mode: str = ""              # system | light | dark (new UI); "" = derive from theme
-    shell: str = "classic"            # classic | next
+    shell: str = "next"               # next (OmniHook's) | classic (the original HandsFree window)
     # New interface only
     start_page: str = "recents"       # recents | contacts | favorites | dialer | last
     start_mode: str = "full"          # full | compact | tray
