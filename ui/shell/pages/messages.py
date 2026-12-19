@@ -129,7 +129,10 @@ class MessagesPage(QWidget):
         self._peer_timer = QTimer(self, singleShot=True, interval=700)
         self._peer_timer.timeout.connect(self._read_peer)
         if HAVE_WEB and enabled():
-            QTimer.singleShot(1500, self.start)    # load in the background for notifications
+            # Loads in the background for notifications, but only once the phone
+            # has connected: loading it during the handshake can drop the phone.
+            from core.services.startup import after_phone_connects
+            after_phone_connects(ctx.state, self.start, self, name="Messages")
 
     # ── set up ────────────────────────────────────────────────────────────────
     def _intro(self) -> QWidget:

@@ -61,7 +61,10 @@ class IntelligenceEngine(QObject):
         if want and current is not self.voice:
             registry.set_voice_provider(self.voice)
             logger.info("Voice dialing ready (offline, %s)", self.spec.title)
-            QTimer.singleShot(3000, self.voice.warm)     # after startup settles
+            # Preload once the phone has connected (and Messages had its turn).
+            from core.services.startup import after_phone_connects
+            after_phone_connects(self.state, self.voice.warm, self, settle_ms=8000,
+                                 name="speech model")
         elif not want and current is self.voice:
             registry.set_voice_provider(None)
         self.voice.save_transcripts = self.cfg.intelligence.save_transcripts
