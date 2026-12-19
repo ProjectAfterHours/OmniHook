@@ -1148,8 +1148,13 @@ def test_messages_notification_opens_conversation(shell, qapp):
     summary, body, actions, kw = w.notifier.sent[-1]
     assert (summary, body, kw["category"]) == ("Alice Anders", "See you at 5", "im.received")
     nid = len(w.notifier.sent)
-    w.notifier.action.emit(nid, "default")
+    note.closed.emit()                    # Google's page closes its own notification…
+    opened = []
+    page.open_conversation = opened.append
+    w.notifier.action.emit(nid, "default")    # …the banner still opens the conversation
     assert note.clicked == 1 and w.stack.currentWidget() is page
+    QTest.qWait(800)
+    assert opened == ["Alice Anders"]
 
 
 def test_messages_call_button_matches_contacts(shell):
@@ -1165,6 +1170,13 @@ def test_messages_call_button_matches_contacts(shell):
     assert rec["dial_requested"][-1][0] == "+12165550123"
     page._set_peer("")
     assert page.call_btn.isHidden()
+
+
+def test_messages_knows_when_a_conversation_is_open():
+    from ui.shell.pages.messages import in_conversation
+    assert in_conversation("/web/conversations/CgidDx18-CCttx")
+    assert not in_conversation("/web/conversations")
+    assert not in_conversation("/web/conversations/new")
 
 
 def test_messages_links_stay_inside_or_open_outside():

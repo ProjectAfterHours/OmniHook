@@ -51,6 +51,11 @@ def unread_from_title(title: str) -> int:
     return int(m.group(1)) if m else 0
 
 
+def in_conversation(path: str) -> bool:
+    """/web/conversations/<id>, not the list or "Start chat" (…/new)."""
+    return bool(re.search(r"/conversations/(?!new(?:/|$))[^/]+", path or ""))
+
+
 def inside(url: QUrl) -> bool:
     return url.scheme() in ("https", "about", "data", "blob") and (
         url.scheme() != "https" or url.host() in _INSIDE or url.host().endswith(".gstatic.com"))
@@ -60,9 +65,8 @@ def inside(url: QUrl) -> bool:
 # newest layout first; nothing found → "" and the Call button stays hidden.
 _HEADER_JS = r"""
 (function () {
-  var sels = ['mws-conversation-header h2', 'mws-conversation-header .title',
-              'mws-conversation-header [data-e2e-conversation-name]',
-              'mws-header .title-container h2', 'mws-conversation-container h2'];
+  var sels = ['mw-conversation-header .title-name', 'mw-conversation-header h2',
+              'mws-conversation-header .title-name', 'mws-conversation-header h2'];
   for (var i = 0; i < sels.length; i++) {
     var e = document.querySelector(sels[i]);
     if (e && e.textContent.trim()) return e.textContent.trim();
@@ -82,6 +86,27 @@ _BLOCKED_FONT = "notocoloremoji"
 def blocks(url: str) -> bool:
     u = url.lower()
     return _BLOCKED_FONT in u.replace("+", "").replace("%20", "").replace("_", "")
+
+
+# Opens the conversation whose name is given, from Google's conversation list.
+# Already open (the notification click worked) → nothing to do.
+_OPEN_JS = r"""
+(function (name) {
+  var want = name.trim().toLowerCase();
+  var links = Array.from(document.querySelectorAll('a[href*="/web/conversations/"]'))
+    .filter(function (a) { return !/\/new$/.test(new URL(a.href).pathname); });
+  function nameOf(a) {
+    var t = a.querySelector('[data-e2e-conversation-name], h2.name, .name');
+    return (t ? t.textContent : '').trim().toLowerCase();
+  }
+  // an exact name first, then one that starts with it
+  var hit = links.find(function (a) { return nameOf(a) === want; }) ||
+            links.find(function (a) { return want && nameOf(a).indexOf(want) === 0; });
+  if (!hit) return false;
+  if (location.pathname !== new URL(hit.href).pathname) hit.click();
+  return true;
+})(%s)
+"""
 
 
 if HAVE_WEB:
@@ -237,33 +262,64 @@ class MessagesPage(QWidget):
         if self._looking() or not notifier or not notifier.available:
             note.show()
             return
-        nid = notifier.notify(note.title() or "New message", note.message(),
+        sender = note.title() or ""
+        nid = notifier.notify(sender or "New message", note.message(),
                               actions=[("default", "Open")],
                               urgency=1, category="im.received")
         if nid:
-            self._notes[nid] = note
-            note.closed.connect(lambda nid=nid: self._notes.pop(nid, None))
+            # Kept even after Google's page closes its own notification (it
+            # does within seconds), so a banner clicked later still knows
+            # which conversation it belongs to.
+            self._notes[nid] = (note, sender)
+            while len(self._notes) > 30:
+                self._notes.pop(next(iter(self._notes)))
         note.show()
 
     def notification_action(self, nid: int, _key: str) -> bool:
         """True if it was one of ours: open that conversation in HandsFree."""
-        note = self._notes.pop(nid, None)
-        if note is None:
+        entry = self._notes.pop(nid, None)
+        if entry is None:
             return False
-        note.click()
+        note, sender = entry
+        logger.info("Messages: notification clicked")
         if self.host:
             self.host.show_full()
             self.host.navigate("messages")
+        try:
+            note.click()                       # Google's page opens the conversation
+        except RuntimeError:                   # its notification is gone
+            pass
+        # In case Google's page no longer answers that click: open the
+        # conversation from the list by the sender's name.
+        QTimer.singleShot(600, lambda: self.open_conversation(sender))
         return True
+
+    def open_conversation(self, name: str):
+        if self.page is None or not name:
+            return
+        self.page.runJavaScript(_OPEN_JS % repr(name), 0,
+                                lambda r: logger.info("Messages: conversation %s",
+                                                      "opened" if r else "not found in the list"))
 
     # ── call the person you're texting ───────────────────────────────────────
     def _read_peer(self):
         if self.page is None:
             return
-        if "/conversations/" not in self.page.url().path():
+        if not in_conversation(self.page.url().path()):
+            self._peer_tries = 0
             self._set_peer("")
             return
-        self.page.runJavaScript(_HEADER_JS, 0, lambda r: self._set_peer(str(r or "")))
+        self.page.runJavaScript(_HEADER_JS, 0, self._got_peer)
+
+    def _got_peer(self, result):
+        name = str(result or "")
+        tries = getattr(self, "_peer_tries", 0)
+        if not name and tries < 4:             # the header can render a moment later
+            self._peer_tries = tries + 1
+            self._peer_timer.start()
+            return
+        self._peer_tries = 0
+        self._set_peer(name)
 
     def _set_peer(self, name: str):
         self._peer = name
