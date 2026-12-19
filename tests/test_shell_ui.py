@@ -1212,3 +1212,17 @@ def test_tray_open_messages_only_when_set_up(shell, qapp):
     assert w.stack.currentWidget() is w.pages["messages"]
     st.set("messages_on", False)                                    # turned off
     assert not t._act_messages.isVisible()
+
+
+def test_bring_forward_reopens_a_window_behind_others(shell, qapp, monkeypatch):
+    w, *_ = shell
+    events = []
+    monkeypatch.setattr(w, "hide", lambda: events.append("hide"))
+    monkeypatch.setattr(w, "isActiveWindow", lambda: False)        # open, but behind
+    w.bring_forward(w)
+    QTest.qWait(150)
+    assert events == ["hide"] and w.isVisible()
+    events.clear()
+    monkeypatch.setattr(w, "isActiveWindow", lambda: True)         # already in front
+    w.bring_forward(w)
+    assert events == []

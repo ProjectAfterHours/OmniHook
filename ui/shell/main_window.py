@@ -310,9 +310,7 @@ class ShellWindow(QWidget):
         if self.isVisible():
             self._save_geometry()
             self.hide()
-        self.compact.show()
-        self.compact.raise_()
-        self.compact.activateWindow()
+        self.bring_forward(self.compact)
 
     def show_full(self):
         self.mode = "full"
@@ -465,9 +463,29 @@ class ShellWindow(QWidget):
                 self.navigate("recents")
 
     def show_and_raise(self):
-        self.show()
-        self.raise_()
-        self.activateWindow()
+        self.bring_forward(self)
+
+    # Wayland doesn't let an app place its window or jump in front of others;
+    # GNOME centres and focuses windows when they open. So a window that's
+    # open but behind others (or minimised) is closed and opened again: it then
+    # comes up centred, in front and focused. One already in front is left be.
+    REOPEN_DELAY_MS = 60
+
+    def bring_forward(self, win):
+        if win.isVisible() and (win.isMinimized() or not win.isActiveWindow()):
+            win.hide()
+            QTimer.singleShot(self.REOPEN_DELAY_MS, lambda: self._show_front(win))
+            return
+        self._show_front(win)
+
+    @staticmethod
+    def _show_front(win):
+        if win.isMinimized():
+            win.showNormal()
+        else:
+            win.show()
+        win.raise_()
+        win.activateWindow()
 
     # ── Theme / layout ───────────────────────────────────────────────────────
     def showEvent(self, e):
