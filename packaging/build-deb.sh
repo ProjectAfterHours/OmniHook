@@ -121,6 +121,8 @@ Comment: OmniHook is based on HandsFree for Linux by Pavel Tarlev
  (https://github.com/PavelTarlev1/handsfree-linux), MIT License.
 
 Files: *
+Copyright: 2024 Pavel Tarlev
+ 2026 ProjectAfterHours
 License: MIT
  See /usr/lib/$PKG/LICENSE
 
