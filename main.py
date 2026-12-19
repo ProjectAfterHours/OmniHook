@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-HandsFree — Bluetooth Hands-Free application for Linux/Windows.
+OmniHook — Bluetooth Hands-Free application for Linux/Windows.
 
 Makes your computer act like a car hands-free kit:
   - Phone connects via Bluetooth HFP
@@ -29,7 +29,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 
 def parse_args():
-    parser = argparse.ArgumentParser(description="HandsFree — Bluetooth Hands-Free")
+    parser = argparse.ArgumentParser(description="OmniHook — Bluetooth Hands-Free")
     parser.add_argument("--debug", action="store_true", help="Enable debug logging")
     parser.add_argument("--minimised", "--minimized", action="store_true",
                         help="Start in the background (tray) without showing the window")
@@ -101,7 +101,7 @@ def check_dependencies():
         missing.append("psutil  (pip install psutil)  — used for VoIP detection on Windows")
 
     if missing:
-        print("\nHandsFree — Missing dependencies:", file=sys.stderr)
+        print("\nOmniHook — Missing dependencies:", file=sys.stderr)
         for pkg in missing:
             print(f"  • {pkg}", file=sys.stderr)
         print(file=sys.stderr)
@@ -114,14 +114,14 @@ def check_dependencies():
 
 def _enable_crash_traces():
     """On a hard crash (segfault in Qt, the speech engine, …) write every
-    thread's Python stack to ~/.config/handsfree/crash.log and the terminal."""
+    thread's Python stack to ~/.config/omnihook/crash.log and the terminal."""
     import faulthandler
     import time
     try:
-        d = os.path.expanduser("~/.config/handsfree")
+        d = os.path.expanduser("~/.config/omnihook")
         os.makedirs(d, exist_ok=True)
         f = open(os.path.join(d, "crash.log"), "a", buffering=1)
-        f.write(f"--- HandsFree started {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
+        f.write(f"--- OmniHook started {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
         faulthandler.enable(file=f, all_threads=True)
         _enable_crash_traces.file = f          # keep it open for the life of the app
     except OSError:
@@ -130,13 +130,19 @@ def _enable_crash_traces():
 
 def main():
     args = parse_args()
+    # Before logging opens its file: move a OmniHook user's folders over once.
+    from pathlib import Path
+    from core.migrate import migrate
+    moved = migrate(Path(__file__).resolve().parent)
     setup_logging(args.debug, args.log_file)
+    for line in moved:
+        logging.getLogger("main").info("Rename to OmniHook: %s", line)
     _enable_crash_traces()
     check_dependencies()
 
     from core.version import __version__
     log = logging.getLogger("main")
-    log.info("Starting HandsFree v%s on %s Python %s", __version__, platform.system(), sys.version.split()[0])
+    log.info("Starting OmniHook v%s on %s Python %s", __version__, platform.system(), sys.version.split()[0])
 
     # Qt requires QApplication before any QWidget
     from PyQt6.QtWidgets import QApplication
@@ -150,9 +156,15 @@ def main():
     except Exception:
         pass
     qt_app = QApplication(sys.argv)
-    qt_app.setApplicationName("HandsFree")
-    qt_app.setApplicationDisplayName("HandsFree")
+    qt_app.setApplicationName("OmniHook")
+    qt_app.setApplicationDisplayName("OmniHook")
     qt_app.setApplicationVersion(__version__)
+    try:                       # a HandsFree launcher/autostart entry becomes OmniHook's
+        from core.services import desktop as _desktop
+        if _desktop.migrate_launcher():
+            log.info("Rename to OmniHook: launcher and login entries updated")
+    except Exception:
+        log.exception("Could not update the launcher after the rename")
     qt_app.setQuitOnLastWindowClosed(False)  # Stay alive in tray
 
     _icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "icon_256.png")
@@ -184,7 +196,7 @@ def main():
     from core.single_instance import SingleInstance
     instance = SingleInstance()
     if not instance.acquire():
-        log.info("HandsFree is already running — asking it to show its window")
+        log.info("OmniHook is already running — asking it to show its window")
         instance.send("show")
         sys.exit(0)
 

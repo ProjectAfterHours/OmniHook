@@ -1,5 +1,5 @@
 """
-ShellWindow — the new HandsFree main window.
+ShellWindow — the new OmniHook main window.
 
 Presentation only: it renders AppState and turns user intent into the same
 signals the classic MainWindow emits, so HandsFreeApp drives both alike.
@@ -85,7 +85,7 @@ class ShellWindow(QWidget):
         self.state = state
         self.cfg = cfg
         self.setObjectName("Shell")
-        self.setWindowTitle("HandsFree")
+        self.setWindowTitle("OmniHook")
         QGuiApplication.setDesktopFileName(desktop.APP_ID)
         if _ICON.exists():
             self.setWindowIcon(QIcon(str(_ICON)))
@@ -165,7 +165,7 @@ class ShellWindow(QWidget):
         state.changed.connect(self._on_state)
         incoming.set_host(self)
 
-        settings = QSettings("HandsFree", "HandsFree")
+        settings = QSettings("OmniHook", "OmniHook")
         geo = settings.value("shell/geometry")
         if isinstance(geo, QByteArray) and not geo.isEmpty():
             self.restoreGeometry(geo)
@@ -281,7 +281,7 @@ class ShellWindow(QWidget):
 
     # ── Presentation modes ───────────────────────────────────────────────────
     def start_presentation(self, mode: str | None = None):
-        """Show HandsFree as configured: full window, compact window, or tray only."""
+        """Show OmniHook as configured: full window, compact window, or tray only."""
         mode = mode or self.cfg.ui.start_mode
         if mode == "compact":
             self.show_compact()
@@ -322,7 +322,7 @@ class ShellWindow(QWidget):
         self.show_and_raise()
 
     def open_home(self):
-        """Tray › Open HandsFree: the window on its start page (Settings ›
+        """Tray › Open OmniHook: the window on its start page (Settings ›
         Open on), not whatever page was last shown. During a call, the call."""
         self.show_full()
         if self.state.in_call:
@@ -590,7 +590,7 @@ class ShellWindow(QWidget):
         page.search.selectAll()
 
     def _save_geometry(self):
-        s = QSettings("HandsFree", "HandsFree")
+        s = QSettings("OmniHook", "OmniHook")
         s.setValue("shell/geometry", self.saveGeometry())
         s.setValue("shell/page", self._page)
 

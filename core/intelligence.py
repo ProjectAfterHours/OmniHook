@@ -1,7 +1,7 @@
 """
 Extension points for the Local Call Intelligence Engine (separate spec).
 
-HandsFree itself has no speech recognition. The intelligence engine, when it
+OmniHook itself has no speech recognition. The intelligence engine, when it
 exists, registers providers here; the interface shows the matching controls
 only while a provider is registered *and* reports itself available. With
 nothing registered, no voice button and no empty in-call panels appear.

@@ -28,7 +28,7 @@ class DesktopNotifier(QObject):
     action = pyqtSignal(int, str)     # notification id, action key
     closed = pyqtSignal(int)
 
-    def __init__(self, app_name: str = "HandsFree", icon: str = "handsfree", parent=None):
+    def __init__(self, app_name: str = "OmniHook", icon: str = "omnihook", parent=None):
         super().__init__(parent)
         self._app, self._icon = app_name, icon
         self._iface = None
@@ -67,7 +67,7 @@ class DesktopNotifier(QObject):
         for key, text in actions or []:
             flat += [key, text]
         hints = {"urgency": QVariant(_typed(urgency, QMetaType.Type.UChar)),
-                 "desktop-entry": "handsfree"}
+                 "desktop-entry": "omnihook"}
         if resident:
             hints["resident"] = True
         if transient:

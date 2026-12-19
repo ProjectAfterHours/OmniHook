@@ -1,9 +1,9 @@
-# HandsFree for Linux
+# OmniHook
 
 A Bluetooth hands-free utility for Linux — adds hands-free calling to your computer, like a car speakerphone kit.  
-Your phone connects via HFP (Hands-Free Profile) and HandsFree handles calls, contacts, and audio routing.
+Your phone connects via HFP (Hands-Free Profile) and OmniHook handles calls, contacts, and audio routing.
 
-> **Fork notice.** This fork is based on [HandsFree for Linux](https://github.com/PavelTarlev1/handsfree-linux)
+> **Fork notice.** OmniHook (formerly this fork of HandsFree) is based on [HandsFree for Linux](https://github.com/PavelTarlev1/handsfree-linux)
 > by Pavel Tarlev (MIT License). It adds reliable wideband (mSBC) call audio with echo cancellation,
 > region-aware dialing (no hard-coded country), an in-call keypad, and a redesigned desktop
 > interface. Try the new interface with `python main.py --ui next`

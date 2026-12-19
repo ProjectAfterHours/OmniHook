@@ -1,4 +1,4 @@
-"""Remote update checker and in-place updater for HandsFree (Linux only).
+"""Remote update checker and in-place updater for OmniHook (Linux only).
 
 Update flow:
   1. Check GitHub API for latest release tag
@@ -36,7 +36,7 @@ def _api_headers() -> dict:
     return {
         "Accept": "application/vnd.github+json",
         "X-GitHub-Api-Version": "2022-11-28",
-        "User-Agent": f"HandsFree/{__version__}",
+        "User-Agent": f"OmniHook/{__version__}",
     }
 
 

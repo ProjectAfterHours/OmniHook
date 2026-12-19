@@ -1,5 +1,5 @@
 """
-Configuration management — loads from ~/.config/handsfree/config.toml
+Configuration management — loads from ~/.config/omnihook/config.toml
 Falls back to defaults if file doesn't exist.
 """
 from __future__ import annotations
@@ -11,10 +11,12 @@ from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
-CONFIG_DIR = Path.home() / ".config" / "handsfree"
+from core.brand import APP_ID
+
+CONFIG_DIR = Path.home() / ".config" / APP_ID
 CONFIG_FILE = CONFIG_DIR / "config.toml"
 DB_FILE = CONFIG_DIR / "contacts.db"
-LOG_FILE = CONFIG_DIR / "handsfree.log"
+LOG_FILE = CONFIG_DIR / f"{APP_ID}.log"
 
 
 @dataclass
@@ -81,7 +83,7 @@ class UIConfig:
     # New interface only
     start_page: str = "recents"       # recents | contacts | favorites | dialer | last
     start_mode: str = "full"          # full | compact | tray
-    close_to_tray: bool = True        # closing the window keeps HandsFree running
+    close_to_tray: bool = True        # closing the window keeps OmniHook running
     compact_on_call: bool = False     # switch to the compact window during calls
     compact_on_top: bool = False      # keep the compact window above others (X11 only)
 

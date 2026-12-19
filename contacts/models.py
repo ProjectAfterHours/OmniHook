@@ -19,7 +19,7 @@ class Contact:
     last_synced: Optional[str] = None
     raw_vcard: Optional[str] = None
     photo_data: Optional[bytes] = None  # Picture shown: yours if you chose one, else the phone's
-    own_photo: bool = False             # photo_data is one you chose in HandsFree
+    own_photo: bool = False             # photo_data is one you chose in OmniHook
     default_number: str = ""            # number chosen as this contact's default ("" = mobile)
 
     @property

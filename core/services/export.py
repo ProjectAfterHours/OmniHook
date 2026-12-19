@@ -5,7 +5,7 @@ Columns follow Google's template (the 36 columns of "Google Contacts Import
 Template"). Numbered groups ("Phone 1 - Label", "Phone 1 - Value") are
 repeated as "Phone 2 …", "Phone 3 …" right after the first, as many as the
 contact with the most needs, so every number, email and address comes along.
-Everything comes from the vCards HandsFree saved at the last sync; nothing is
+Everything comes from the vCards OmniHook saved at the last sync; nothing is
 read from or written to the phone.
 """
 from __future__ import annotations
@@ -104,7 +104,7 @@ def _contact_fields(contact) -> dict:
         f["First Name"], f["Last Name"] = first, last
     if "nickname" in c:
         f["Nickname"] = _s(c["nickname"][0].value)
-    # A name changed in HandsFree is kept, so it isn't lost in the export.
+    # A name changed in OmniHook is kept, so it isn't lost in the export.
     if contact.custom_name and contact.custom_name != contact.display_name:
         f["Nickname"] = f.get("Nickname") or contact.custom_name
         f["File As"] = contact.custom_name
@@ -217,4 +217,4 @@ def write_google_csv(path, contacts: Iterable) -> int:
 
 def default_filename(today: Optional[str] = None) -> str:
     import time
-    return f"HandsFree contacts {today or time.strftime('%Y-%m-%d')}.csv"
+    return f"OmniHook contacts {today or time.strftime('%Y-%m-%d')}.csv"

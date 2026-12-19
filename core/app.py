@@ -131,7 +131,7 @@ class HandsFreeApp(QObject):
 
         if not self.uses_next_ui:
             self._tray.show_notification(
-                "HandsFree ready",
+                "OmniHook ready",
                 "Waiting for Bluetooth connection…",
             )
 
@@ -148,7 +148,7 @@ class HandsFreeApp(QObject):
             from ui.shell.tray import ShellTray as TrayIcon
             from ui.shell.incoming import IncomingCallWindow
             self._popup_cls = IncomingCallWindow
-            logger.info("Using the new HandsFree interface")
+            logger.info("Using the new OmniHook interface")
         else:
             from ui.main_window import MainWindow
             from ui.tray import TrayIcon
@@ -412,7 +412,7 @@ class HandsFreeApp(QObject):
         self._calls.on_connected()
         self._tray.set_connected(device_name)
         self._window.on_connected(device_name)
-        self._tray.show_notification("HandsFree", f"Connected to {device_name}")
+        self._tray.show_notification("OmniHook", f"Connected to {device_name}")
         # Remember this phone so it stays in the dropdown even when offline
         address = device_path.split("/")[-1].replace("_", ":")
         self._cfg.remember_device(device_path, device_name, address)
@@ -541,7 +541,7 @@ class HandsFreeApp(QObject):
         self._popup.answered.connect(self._on_answer)
         self._popup.rejected.connect(self._on_reject)
         # GNOME Do Not Disturb: no ringtone, no pop-up; the call still shows
-        # in HandsFree, the tray and the notification list.
+        # in OmniHook, the tray and the notification list.
         from core.services.dnd import do_not_disturb
         quiet = do_not_disturb()
         if quiet:

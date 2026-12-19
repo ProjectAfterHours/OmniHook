@@ -212,7 +212,7 @@ class ContactDetail(QWidget):
         name = self.contact.effective_name
         r = QMessageBox.question(
             self, "Delete contact",
-            f"Delete {name} from HandsFree?\n\nThis removes the local copy only. "
+            f"Delete {name} from OmniHook?\n\nThis removes the local copy only. "
             "It will come back on the next sync if it is still on your phone.")
         if r == QMessageBox.StandardButton.Yes:
             self.ctx.contacts.delete(self.contact.id)

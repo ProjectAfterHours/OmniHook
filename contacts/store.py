@@ -113,7 +113,7 @@ class ContactStore:
             if "is_favorite" not in cols:
                 self._conn.execute("ALTER TABLE contacts ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0")
             # photo_data is the phone's picture (refreshed on every sync);
-            # user_photo is one chosen in HandsFree, shown instead of it.
+            # user_photo is one chosen in OmniHook, shown instead of it.
             if "user_photo" not in cols:
                 self._conn.execute("ALTER TABLE contacts ADD COLUMN user_photo BLOB")
             # A number chosen as the contact's default; kept across syncs.
@@ -317,7 +317,7 @@ class ContactStore:
                                (number or None, contact_id))
 
     def set_contact_photo(self, contact_id: int, photo_data: Optional[bytes]) -> None:
-        """A picture chosen in HandsFree (None: go back to the phone's)."""
+        """A picture chosen in OmniHook (None: go back to the phone's)."""
         with self._lock, self._conn:
             self._conn.execute(
                 "UPDATE contacts SET user_photo = ? WHERE id = ?",

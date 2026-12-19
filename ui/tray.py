@@ -97,7 +97,7 @@ class TrayIcon(QObject):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._tray = QSystemTrayIcon(_make_tray_icon("#888888"))
-        self._tray.setToolTip("HandsFree — Not connected")
+        self._tray.setToolTip("OmniHook — Not connected")
         self._tray.activated.connect(self._on_activated)
 
         self._menu = self._build_menu()
@@ -134,20 +134,20 @@ class TrayIcon(QObject):
     def set_disconnected(self):
         self._connected_device = None
         self._in_call = False
-        self._tray.setToolTip("HandsFree — Not connected")
+        self._tray.setToolTip("OmniHook — Not connected")
         self._update_menu_state()
         self._refresh_icon()
 
     def set_connected(self, device_name: str):
         self._connected_device = device_name
         self._in_call = False
-        self._tray.setToolTip(f"HandsFree — {device_name}")
+        self._tray.setToolTip(f"OmniHook — {device_name}")
         self._update_menu_state()
         self._refresh_icon()
 
     def set_in_call(self, number: str = ""):
         self._in_call = True
-        tip = "HandsFree — Call active"
+        tip = "OmniHook — Call active"
         if number:
             tip += f" ({number})"
         if self._connected_device:
@@ -213,7 +213,7 @@ class TrayIcon(QObject):
             QMenu::separator { height: 1px; background: #3c4043; margin: 4px 8px; }
         """)
 
-        self._act_show = menu.addAction("Open HandsFree")
+        self._act_show = menu.addAction("Open OmniHook")
         self._act_show.triggered.connect(self.action_show_window)
 
         menu.addSeparator()
@@ -266,7 +266,7 @@ class TrayIcon(QObject):
 
         menu.addSeparator()
 
-        act_quit = menu.addAction("Quit HandsFree")
+        act_quit = menu.addAction("Quit OmniHook")
         act_quit.triggered.connect(self.action_quit)
 
         return menu

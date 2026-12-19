@@ -186,7 +186,7 @@ class MainWindow(QMainWindow):
         self._bt_off_page_toggles: list = []
         self._bt_powered: bool = True  # assume on until told otherwise
 
-        self.setWindowTitle("HandsFree")
+        self.setWindowTitle("OmniHook")
         self.setFixedSize(520, 580)
         self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
 
@@ -1081,7 +1081,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(dev_group)
 
         # ── Config file hint ──────────────────────────────────────────────────
-        hint = QLabel("Advanced settings: ~/.config/handsfree/config.toml")
+        hint = QLabel("Advanced settings: ~/.config/omnihook/config.toml")
         hint.setObjectName("hintLabel")
         hint.setWordWrap(True)
         layout.addWidget(hint)
@@ -1105,7 +1105,7 @@ class MainWindow(QMainWindow):
         v = QVBoxLayout(group)
         v.setSpacing(8)
 
-        ver_lbl = QLabel(f"HandsFree  v{__version__}  —  MIT License, free to use and modify")
+        ver_lbl = QLabel(f"OmniHook  v{__version__}  —  MIT License, free to use and modify")
         ver_lbl.setStyleSheet("font-weight: bold;")
         ver_lbl.setWordWrap(True)
         v.addWidget(ver_lbl)

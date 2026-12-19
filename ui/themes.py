@@ -1,5 +1,5 @@
 """
-Theme definitions for the HandsFree application.
+Theme definitions for the OmniHook application.
 
 Each Theme is a frozen dataclass of colour tokens used both in the global QSS
 and in the few widgets that need programmatic QPainter colours.

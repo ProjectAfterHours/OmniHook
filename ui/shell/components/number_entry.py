@@ -94,7 +94,7 @@ def dial_hint(raw: str, region: str) -> str:
 
 class VoiceButton(IconButton):
     """Microphone for voice dialling. Hidden unless the intelligence engine
-    has registered an available provider (HandsFree has no recogniser itself)."""
+    has registered an available provider (OmniHook has no recogniser itself)."""
     intent = pyqtSignal(object)            # DialIntent
 
     state_changed = pyqtSignal()

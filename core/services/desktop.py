@@ -6,7 +6,7 @@ import shlex
 import sys
 from pathlib import Path
 
-APP_ID = "handsfree"            # matches scripts/install.sh and QGuiApplication.setDesktopFileName
+from core.brand import APP_ID, APP_NAME, OLD_APP_ID   # APP_ID: launcher, icon, setDesktopFileName
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -35,14 +35,14 @@ def desktop_entry(autostart: bool = False) -> str:
     lines = [
         "[Desktop Entry]",
         "Type=Application",
-        "Name=HandsFree",
+        f"Name={APP_NAME}",
         "GenericName=Phone Calls",
         "Comment=Make and take your phone's calls on this computer over Bluetooth",
         f"Exec={exec_command('--minimised' if autostart else '')}",
-        "Icon=handsfree",
+        f"Icon={APP_ID}",
         "Terminal=false",
         "Categories=Network;Telephony;",
-        "Keywords=phone;call;bluetooth;handsfree;dialer;contacts;",
+        "Keywords=phone;call;bluetooth;handsfree;omnihook;dialer;contacts;",
         "StartupNotify=true",
         f"StartupWMClass={APP_ID}",
         "SingleMainWindow=true",
@@ -88,10 +88,30 @@ def install_launcher() -> Path:
         if src.exists():
             d = icons / f"{size}x{size}" / "apps"
             d.mkdir(parents=True, exist_ok=True)
-            (d / "handsfree.png").write_bytes(src.read_bytes())
+            (d / f"{APP_ID}.png").write_bytes(src.read_bytes())
     svg = ROOT / "resources" / "icon.svg"
     if svg.exists():
         d = icons / "scalable" / "apps"
         d.mkdir(parents=True, exist_ok=True)
-        (d / "handsfree.svg").write_bytes(svg.read_bytes())
+        (d / f"{APP_ID}.svg").write_bytes(svg.read_bytes())
     return p
+
+
+def migrate_launcher() -> bool:
+    """After the rename: replace a OmniHook launcher/autostart entry and its
+    icons with OmniHook's. Only touches what an earlier version installed."""
+    apps, auto = applications_dir(), autostart_dir()
+    old_launcher, old_auto = apps / f"{OLD_APP_ID}.desktop", auto / f"{OLD_APP_ID}.desktop"
+    changed = False
+    if old_launcher.exists():
+        install_launcher()
+        old_launcher.unlink()
+        icons = _xdg("XDG_DATA_HOME", ".local/share") / "icons" / "hicolor"
+        for f in list(icons.glob(f"*/apps/{OLD_APP_ID}.png")) + list(icons.glob(f"*/apps/{OLD_APP_ID}.svg")):
+            f.unlink()
+        changed = True
+    if old_auto.exists():
+        set_autostart(True)
+        old_auto.unlink()
+        changed = True
+    return changed

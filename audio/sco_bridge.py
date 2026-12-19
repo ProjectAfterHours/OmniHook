@@ -516,7 +516,7 @@ class SCOBridge:
             return
         import time as _time
         d = os.path.expanduser(
-            f"~/.cache/handsfree/dump/{_time.strftime('%Y%m%d-%H%M%S')}")
+            f"~/.cache/omnihook/dump/{_time.strftime('%Y%m%d-%H%M%S')}")
         try:
             os.makedirs(d, exist_ok=True)
             self._dump = {k: open(os.path.join(d, k), "wb")

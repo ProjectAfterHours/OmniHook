@@ -1,5 +1,5 @@
 """
-HandsFree icon set — line icons on a 24×24 grid, 1.75 px round strokes.
+OmniHook icon set — line icons on a 24×24 grid, 1.75 px round strokes.
 
 Drawn for this project (no third-party artwork), in the same style as
 popular open-source line icon sets so they sit naturally in GNOME.

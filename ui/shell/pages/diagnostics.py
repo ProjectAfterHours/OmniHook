@@ -102,7 +102,7 @@ class DiagnosticsPage(QWidget):
             "Status", "Codec", "Sample rate", "SCO packet size", "Link set up by",
             "Echo cancellation", "Speaker", "Microphone", "Playback drops", "Packet sizes"])
         self.phone = KeyValueCard("Phone status", ["Battery", "Signal", "Network", "Roaming"])
-        self.system = KeyValueCard("System", ["HandsFree", "Python", "Qt", "Platform"])
+        self.system = KeyValueCard("System", ["OmniHook", "Python", "Qt", "Platform"])
         grid.addWidget(self.link, 0, 0)
         grid.addWidget(self.phone, 0, 1)
         grid.addWidget(self.audio, 1, 0)
@@ -136,7 +136,7 @@ class DiagnosticsPage(QWidget):
         col.addWidget(logc)
 
         from PyQt6.QtCore import QT_VERSION_STR
-        self.system.set("HandsFree", __version__)
+        self.system.set("OmniHook", __version__)
         self.system.set("Python", platform.python_version())
         self.system.set("Qt", QT_VERSION_STR)
         self.system.set("Platform", f"{platform.system()} {platform.release()}")
@@ -226,7 +226,7 @@ class DiagnosticsPage(QWidget):
                 sb.setValue(sb.maximum())
 
     def report(self) -> str:
-        out = [f"HandsFree diagnostics — {time.strftime('%Y-%m-%d %H:%M:%S')}", ""]
+        out = [f"OmniHook diagnostics — {time.strftime('%Y-%m-%d %H:%M:%S')}", ""]
         for card in (self.link, self.audio, self.phone, self.calls, self.system):
             out.append(f"[{card.title}]")
             out += [f"{k}: {v}" for k, v in card.items()]

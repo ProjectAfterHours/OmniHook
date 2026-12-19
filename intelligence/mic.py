@@ -32,7 +32,7 @@ def listen(recognizer, device: str = "", max_seconds: float = 7.0, silence_after
     on_open() runs once the microphone is actually delivering audio, so the UI
     says "Listening" only when speech will be heard."""
     cmd = ["parec", "--raw", "--format=s16le", f"--rate={SAMPLE_RATE}", "--channels=1",
-           "--latency-msec=50", "--client-name=HandsFree voice"]
+           "--latency-msec=50", "--client-name=OmniHook voice"]
     if device:
         cmd.append(f"--device={device}")
     proc = popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)

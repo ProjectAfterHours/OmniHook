@@ -1,13 +1,13 @@
 """
-Messages: Google Messages for Web inside HandsFree.
+Messages: Google Messages for Web inside OmniHook.
 
 The page is Google's own (messages.google.com/web), so texts stay RCS with
-everything Google Messages does. HandsFree adds what's around it:
+everything Google Messages does. OmniHook adds what's around it:
   - new-message notifications in GNOME's style (click → the conversation),
   - the unread count on the sidebar and tray (from the page title, "(2) …"),
   - a Call button for the person you're texting, when they're a contact.
 
-Sign-in and pairing are kept in ~/.config/handsfree/messages. Nothing is
+Sign-in and pairing are kept in ~/.config/omnihook/messages. Nothing is
 sent over Bluetooth, and no message text is written to the log.
 """
 from __future__ import annotations
@@ -189,13 +189,13 @@ class MessagesPage(QWidget):
         outer.setContentsMargins(0, 0, 0, 0)
         c = Card("Google Messages on your computer")
         if HAVE_WEB:
-            text = ("Text from HandsFree with Google Messages for Web: your chats stay RCS, "
+            text = ("Text from OmniHook with Google Messages for Web: your chats stay RCS, "
                     "with typing indicators, read receipts and full-quality photos. "
                     "Pair once by signing in with your Google account or scanning a QR code "
                     "with your phone. New messages show a notification and a count on Messages.")
         else:
             text = ("Messages needs Qt's web view, which isn't installed. On Ubuntu, install "
-                    "the python3-pyqt6.qtwebengine package, then restart HandsFree.")
+                    "the python3-pyqt6.qtwebengine package, then restart OmniHook.")
         t = label(text, "body")
         t.setWordWrap(True)
         c.body.addWidget(t)
@@ -278,7 +278,7 @@ class MessagesPage(QWidget):
         note.show()
 
     def notification_action(self, nid: int, _key: str) -> bool:
-        """True if it was one of ours: open that conversation in HandsFree."""
+        """True if it was one of ours: open that conversation in OmniHook."""
         entry = self._notes.pop(nid, None)
         if entry is None:
             return False
@@ -370,7 +370,7 @@ class MessagesPage(QWidget):
             from PyQt6.QtWidgets import QMessageBox
             r = QMessageBox.question(
                 self, "Turn off Messages",
-                "Sign out of Google Messages in HandsFree and remove its pairing from this "
+                "Sign out of Google Messages in OmniHook and remove its pairing from this "
                 "computer? Your messages stay on your phone. To pair again later, choose "
                 "Set up Messages.\n\nAlso remove this computer under Device pairing in "
                 "Google Messages on your phone.")

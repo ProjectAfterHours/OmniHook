@@ -67,7 +67,7 @@ class IntelligenceCard(Card):
     def refresh(self):
         st = self.engine.status()
         self.engine_lbl.setText(f"Installed (Vosk {st.engine})" if st.engine
-                                else "Not installed: run  pip install vosk  in HandsFree's environment")
+                                else "Not installed: run  pip install vosk  in OmniHook's environment")
         installing = self.engine.installing
         self.bar.setVisible(installing)
         if installing:

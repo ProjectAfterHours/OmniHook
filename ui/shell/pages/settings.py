@@ -58,7 +58,7 @@ class SettingsPage(QWidget):
 
     # ── Phone ────────────────────────────────────────────────────────────────
     def _build_phone(self):
-        c = Card("Phone", "HandsFree connects to your phone like a car kit. "
+        c = Card("Phone", "OmniHook connects to your phone like a car kit. "
                           "Pair the phone in GNOME Settings › Bluetooth first.")
         self._bt = Switch()
         self._bt.setAccessibleName("Bluetooth")
@@ -150,7 +150,7 @@ class SettingsPage(QWidget):
         self._mute_notif.setAccessibleName("Silence incoming calls")
         self._mute_notif.toggled.connect(lambda on: self.ctx.command("notifications_muted", on))
         c.body.addWidget(form_row("Silence incoming calls", self._mute_notif,
-                                  "Calls still show, but HandsFree won't ring"))
+                                  "Calls still show, but OmniHook won't ring"))
         self._col.addWidget(c)
 
     def _on_region(self, idx: int):
@@ -294,7 +294,7 @@ class SettingsPage(QWidget):
         self._start_page.setCurrentIndex(max(0, self._start_page.findData(ui.start_page)))
         self._start_page.activated.connect(
             lambda i: self.ctx.command("start_page", self._start_page.itemData(i)))
-        c.body.addWidget(form_row("Open on", self._start_page, "The page shown when HandsFree opens"))
+        c.body.addWidget(form_row("Open on", self._start_page, "The page shown when OmniHook opens"))
         self._start_mode = QComboBox()
         self._start_mode.setAccessibleName("Start as")
         for key, text in (("full", "Full window"), ("compact", "Compact window"), ("tray", "Tray only")):
@@ -314,8 +314,8 @@ class SettingsPage(QWidget):
         from PyQt6.QtWidgets import QSystemTrayIcon
         tray = QSystemTrayIcon.isSystemTrayAvailable()
         w.body.addWidget(form_row("Keep running when closed", self._close_tray,
-                                  "Closing the window leaves HandsFree in the tray, connected to your phone"
-                                  if tray else "No tray found, so closing the window quits HandsFree"))
+                                  "Closing the window leaves OmniHook in the tray, connected to your phone"
+                                  if tray else "No tray found, so closing the window quits OmniHook"))
         self._close_tray.setEnabled(tray)
         w.body.addWidget(hline())
         self._compact_call = Switch()
@@ -344,7 +344,7 @@ class SettingsPage(QWidget):
     # ── About ────────────────────────────────────────────────────────────────
     def _build_about(self):
         c = Card("About")
-        c.body.addWidget(label(f"HandsFree {__version__}", "title"))
+        c.body.addWidget(label(f"OmniHook {__version__}", "title"))
         c.body.addWidget(label(
             "Based on HandsFree for Linux by Pavel Tarlev, released under the MIT License. "
             "Phone number handling uses Google's libphonenumber (via the phonenumbers package, "

@@ -13,7 +13,7 @@ from PyQt6.QtCore import QObject, QProcess, QTimer, pyqtSignal
 
 logger = logging.getLogger(__name__)
 
-# HandsFree's own echo-cancel nodes exist only during calls; never offer them.
+# OmniHook's own echo-cancel nodes exist only during calls; never offer them.
 _INTERNAL = ("handsfree_ec_sink", "handsfree_ec_source")
 
 

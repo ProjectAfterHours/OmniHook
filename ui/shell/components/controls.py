@@ -323,5 +323,5 @@ def voice_quality(st) -> tuple[str, str]:
     f = st.features
     if not f.known:
         return "", ""
-    return ("HD voice capable", "Phone and HandsFree both support mSBC") if f.hd_voice else \
+    return ("HD voice capable", "Phone and OmniHook both support mSBC") if f.hd_voice else \
         ("Standard voice", "HD voice (mSBC) is not available with this phone")

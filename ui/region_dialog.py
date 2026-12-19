@@ -19,7 +19,7 @@ from core.dialing import region_choices
 class RegionDialog(QDialog):
     def __init__(self, suggested: str = "", migrated: bool = False, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("HandsFree — Your country or region")
+        self.setWindowTitle("OmniHook — Your country or region")
         self.setMinimumWidth(420)
         self.region: Optional[str] = None
 
@@ -28,7 +28,7 @@ class RegionDialog(QDialog):
 
         intro = QLabel(
             "Choose the country or region your phone number belongs to. "
-            "HandsFree uses it to understand numbers you type without a "
+            "OmniHook uses it to understand numbers you type without a "
             "+country code (for example 555-0123 or 020 7946 0958)."
         )
         intro.setWordWrap(True)

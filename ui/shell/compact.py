@@ -39,7 +39,7 @@ class CompactWindow(QWidget):
         super().__init__(parent, Qt.WindowType.Window)
         self.ctx = ctx
         self.setObjectName("Shell")
-        self.setWindowTitle("HandsFree")
+        self.setWindowTitle("OmniHook")
         self.setMinimumWidth(300)   # the minimum height comes from the contents
         self.setMaximumSize(MAX_WIDTH, MAX_HEIGHT)
         v = QVBoxLayout(self)
@@ -147,7 +147,7 @@ class CompactWindow(QWidget):
 
     # ── window ──
     def _restore(self):
-        geo = QSettings("HandsFree", "HandsFree").value("compact/geometry")
+        geo = QSettings("OmniHook", "OmniHook").value("compact/geometry")
         if isinstance(geo, QByteArray) and not geo.isEmpty():
             self.restoreGeometry(geo)
             # saved wide or tall, before there were limits
@@ -157,7 +157,7 @@ class CompactWindow(QWidget):
             self.resize(*SIZE)
 
     def save_geometry(self):
-        QSettings("HandsFree", "HandsFree").setValue("compact/geometry", self.saveGeometry())
+        QSettings("OmniHook", "OmniHook").setValue("compact/geometry", self.saveGeometry())
 
     def set_keep_above(self, on: bool):
         if not keep_above_supported():

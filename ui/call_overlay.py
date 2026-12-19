@@ -44,7 +44,7 @@ class CallOverlay(QWidget):
             Qt.WindowType.WindowStaysOnTopHint,
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, False)
-        self.setWindowTitle("HandsFree — Call")
+        self.setWindowTitle("OmniHook — Call")
 
         self._muted = False
         self._linger_timer = QTimer(self)

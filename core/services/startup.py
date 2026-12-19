@@ -1,7 +1,7 @@
 """
 Run heavy start-up work once the phone has connected.
 
-Connecting the phone is a timed handshake: if HandsFree is busy loading
+Connecting the phone is a timed handshake: if OmniHook is busy loading
 something big (Google's Messages page, the speech model) right then, the
 phone can give up and drop the call link. So heavier work waits until the
 phone is connected, plus a moment, or until it's clear no phone is coming.

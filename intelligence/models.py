@@ -18,7 +18,8 @@ from typing import Callable, Optional
 
 logger = logging.getLogger(__name__)
 
-DATA_DIR = Path.home() / ".local" / "share" / "handsfree"
+from core.brand import APP_ID
+DATA_DIR = Path.home() / ".local" / "share" / APP_ID
 MODELS_DIR = DATA_DIR / "models"
 MAX_UNPACKED = 400 * 1024 * 1024
 

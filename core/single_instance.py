@@ -1,4 +1,4 @@
-"""One HandsFree per user session (a second Bluetooth stack would conflict)."""
+"""One OmniHook per user session (a second Bluetooth stack would conflict)."""
 from __future__ import annotations
 
 import os

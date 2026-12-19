@@ -198,7 +198,7 @@ def xdg(tmp_path, monkeypatch):
 
 def test_desktop_entry_fields():
     text = desktop.desktop_entry()
-    assert "StartupWMClass=handsfree" in text and "Icon=handsfree" in text
+    assert "StartupWMClass=omnihook" in text and "Icon=omnihook" in text
     assert "Categories=Network;Telephony;" in text
     assert "main.py" in text and "--minimised" not in text
     assert "--minimised" in desktop.desktop_entry(autostart=True)
@@ -216,5 +216,5 @@ def test_autostart_toggle(xdg):
 
 def test_install_launcher(xdg):
     p = desktop.install_launcher()
-    assert p == xdg / "data" / "applications" / "handsfree.desktop"
-    assert (xdg / "data" / "icons" / "hicolor" / "256x256" / "apps" / "handsfree.png").exists()
+    assert p == xdg / "data" / "applications" / "omnihook.desktop"
+    assert (xdg / "data" / "icons" / "hicolor" / "256x256" / "apps" / "omnihook.png").exists()

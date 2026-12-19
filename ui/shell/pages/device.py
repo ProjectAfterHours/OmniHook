@@ -98,7 +98,7 @@ class DevicePage(QWidget):
         row2.addWidget(self.sync, 1)
         self._col.addLayout(row2)
 
-        self.devices = Card("Phones", "Paired phones HandsFree can use. Pair new phones in "
+        self.devices = Card("Phones", "Paired phones OmniHook can use. Pair new phones in "
                                       "GNOME Settings › Bluetooth.")
         self._dev_rows = QVBoxLayout()
         self._dev_rows.setSpacing(6)

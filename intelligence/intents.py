@@ -17,7 +17,7 @@ from typing import Iterable, Optional
 from intelligence.numbers import parse_spoken_number, parse_vanity
 
 VERBS = ("call", "dial", "phone", "ring", "telephone", "get me", "connect me to", "call up")
-POLITE = ("please", "can you", "could you", "would you", "hey", "ok", "okay", "handsfree")
+POLITE = ("please", "can you", "could you", "would you", "hey", "ok", "okay", "handsfree", "omnihook", "omni hook")
 TYPE_WORDS = {"mobile": "Mobile", "cell": "Mobile", "cellphone": "Mobile", "cell phone": "Mobile",
               "home": "Home", "house": "Home", "work": "Work", "office": "Work", "business": "Work",
               "main": "Main"}

@@ -55,7 +55,7 @@ class ShellTray(TrayIcon):
         self._state = None
         self._win = None
         super().__init__(parent)
-        self._tray.setToolTip("HandsFree")
+        self._tray.setToolTip("OmniHook")
         from core.services.dnd import DndWatcher
         self._dnd = DndWatcher(self)
         self._dnd.changed.connect(lambda _on: self._sync())
@@ -108,14 +108,14 @@ class ShellTray(TrayIcon):
         self._act_status = menu.addAction("Not connected")
         self._act_status.setToolTip("Show phone details")
         menu.addSeparator()
-        self._act_show = menu.addAction("Open HandsFree")
+        self._act_show = menu.addAction("Open OmniHook")
         self._act_show.triggered.connect(self.action_show_window)
         self._act_compact = menu.addAction("Open compact dialer")
         self._act_voice = menu.addAction("Dial by voice")
         self._act_voice.setToolTip("Say a name or number; you confirm before it calls")
         self._act_voice.setVisible(False)
         self._act_messages = menu.addAction("Open Messages")
-        self._act_messages.setToolTip("Google Messages in HandsFree")
+        self._act_messages.setToolTip("Google Messages in OmniHook")
         self._act_messages.setVisible(False)          # only once Messages is set up
         menu.addSeparator()
         # calls
@@ -157,7 +157,7 @@ class ShellTray(TrayIcon):
         sub.addAction("Until I turn it back on").triggered.connect(self._mute_indefinitely)
         self._act_mute_toggle.setMenu(sub)
         menu.addSeparator()
-        menu.addAction("Quit HandsFree").triggered.connect(self.action_quit)
+        menu.addAction("Quit OmniHook").triggered.connect(self.action_quit)
         return menu
 
     def _update_menu_state(self):
@@ -177,7 +177,7 @@ class ShellTray(TrayIcon):
         unread = getattr(st, "unread_messages", 0)
         if unread:
             tip = f"{tip}. {unread} unread message{'s' if unread != 1 else ''}"
-        self._tray.setToolTip(f"HandsFree — {tip}")
+        self._tray.setToolTip(f"OmniHook — {tip}")
         self._act_messages.setVisible(bool(getattr(st, "messages_on", False)))
         self._act_messages.setText(f"Open Messages ({unread} unread)" if unread else "Open Messages")
         ringing = st.call.phase == CallPhase.INCOMING

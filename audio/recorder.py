@@ -38,7 +38,7 @@ class CallRecorder:
 
     def __init__(self, directory: str = ""):
         self._dir = Path(directory).expanduser() if directory else \
-                    Path.home() / "recordings" / "handsfree"
+                    Path.home() / "recordings" / "omnihook"
         self._wav: Optional[wave.Wave_write] = None
         self._lock = threading.Lock()
         self._rx_buf = bytearray()
