@@ -8,7 +8,8 @@ from core.state import CallPhase, Connection
 from ui.design import icons
 from ui.tray import TrayIcon
 
-_DOT = {"connected": "#2ec27e", "call": "#e5485d", "off": None}
+# Red: calls won't ring here (on a call, or GNOME Do Not Disturb is on).
+_DOT = {"connected": "#2ec27e", "call": "#e5485d", "dnd": "#e5485d", "off": None}
 
 
 def tray_pixmap(state: str, missed: int = 0, muted: bool = False, size: int = 64) -> QPixmap:
@@ -55,7 +56,14 @@ class ShellTray(TrayIcon):
         self._win = None
         super().__init__(parent)
         self._tray.setToolTip("HandsFree")
+        from core.services.dnd import DndWatcher
+        self._dnd = DndWatcher(self)
+        self._dnd.changed.connect(lambda _on: self._sync())
         self._refresh_icon()
+
+    def dnd_on(self) -> bool:
+        dnd = getattr(self, "_dnd", None)
+        return bool(dnd and dnd.on)
 
     def bind_state(self, state):
         self._state = state
@@ -155,6 +163,10 @@ class ShellTray(TrayIcon):
         if st.connected and st.phone.battery is not None:
             text = f"{text} · battery {st.phone.battery_percent}%"
         self._act_status.setText(text if st.connected else f"Phone: {text}")
+        if self.dnd_on() and st.connected and not st.in_call:
+            text = f"{text} · Do Not Disturb"
+            tip = f"{tip}. Do Not Disturb is on: calls won't ring"
+            self._act_status.setText(text)
         self._tray.setToolTip(f"HandsFree — {tip}")
         ringing = st.call.phase == CallPhase.INCOMING
         active = st.in_call and not ringing
@@ -213,6 +225,8 @@ class ShellTray(TrayIcon):
         st = self._state
         if st is not None:
             state = "call" if st.in_call else ("connected" if st.connected else "off")
+            if state == "connected" and self.dnd_on():
+                state = "dnd"
         elif getattr(self, "_in_call", False):
             state = "call"
         elif getattr(self, "_connected_device", None):

@@ -29,13 +29,6 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv[:1])
 
 
-@pytest.fixture(autouse=True)
-def _dnd_off(monkeypatch):
-    """Tests ring as if Do Not Disturb is off, whatever this desktop says."""
-    from core.services import dnd
-    monkeypatch.setattr(dnd, "do_not_disturb", lambda: False)
-
-
 class _Popup(QObject):
     """Stand-in for ui.call_popup.IncomingCallPopup."""
     from PyQt6.QtCore import pyqtSignal
