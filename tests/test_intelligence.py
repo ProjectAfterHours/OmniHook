@@ -159,8 +159,8 @@ def make_engine(qapp, tmp_path, voice_dial=True):
     from core.state import AppState
     from intelligence.engine import IntelligenceEngine
     from intelligence import mic
-    cfg = SimpleNamespace(intelligence=SimpleNamespace(voice_dial=voice_dial, ivr_assist=False,
-                                                       save_transcripts=False, learn_menus=True))
+    cfg = SimpleNamespace(intelligence=SimpleNamespace(voice_dial=voice_dial,
+                                                       save_transcripts=False))
     contacts = SimpleNamespace(all=lambda: [])
     e = IntelligenceEngine(contacts, AppState(), cfg, models_root=tmp_path)
     e.spec = SPEC
@@ -199,55 +199,6 @@ def test_entry_shows_choices_for_ambiguous_voice(qapp):
     e.apply_voice_intent(DialIntent(candidates=(1, 3), transcript="call bob", query="bob"))
     assert e.raw() == "bob" and e.is_name_query() and e.source == "voice"
     assert e.voice_intent is not None
-
-
-def test_engine_ivr_lifecycle_and_panel(qapp, tmp_path, monkeypatch):
-    import time as _t
-    from core.state import CallInfo, CallPhase
-    from intelligence import mic
-    from intelligence.ivr import analyse
-    import core.config as cc
-    monkeypatch.setattr(mic, "available", lambda: True)
-    monkeypatch.setattr(models, "engine_version", lambda: "0.3.45")
-    monkeypatch.setattr(cc, "CONFIG_DIR", tmp_path)
-    registry.clear()
-    e = make_engine(qapp, tmp_path)
-    models.install(SPEC, tmp_path, opener=lambda u, timeout: FakeResp(make_zip(GOOD)))
-
-    class Rec:
-        def accept(self, pcm):
-            return False
-
-        def final(self):
-            return ""
-    e.provider.new = lambda grammar=None, rate=16000: Rec()
-    taps = []
-    e.attach_audio(taps.append, lambda: 16000)
-    st = e.state
-    st.set("call", CallInfo(phase=CallPhase.ACTIVE, number="+18004624726", started_at=_t.monotonic()))
-    assert e.ivr is None                                   # off by default
-    e.cfg.intelligence.ivr_assist = True
-    st.set("call", CallInfo(phase=CallPhase.IDLE))
-    st.set("call", CallInfo(phase=CallPhase.ACTIVE, number="+18004624726", started_at=_t.monotonic()))
-    assert e.ivr is not None and callable(taps[-1])
-    assert [p.key for p in registry.call_panels()] == ["ivr"]
-    # panel
-    from ui.shell.components.ivr_panel import IvrPanel
-    sent = []
-    ctx = SimpleNamespace(command=lambda *a: sent.append(a))
-    panel = IvrPanel(ctx, e)
-    e.ivr.apply(analyse("for billing press one to speak with a representative press zero"))
-    assert set(panel.buttons) == {"0", "1"}
-    panel.buttons["0"].click()
-    assert sent == [("dtmf", "0")]
-    # pressing a key moves to the next menu
-    import dataclasses
-    st.set("call", dataclasses.replace(st.call, dtmf="1"))
-    assert e.ivr.path == "1"
-    st.set("call", CallInfo(phase=CallPhase.IDLE))
-    assert e.ivr is None and taps[-1] is None and registry.call_panels() == []
-    assert panel.status.text() == "Phone menu assistant is off"
-    registry.clear()
 
 
 def test_voice_says_listening_only_once_mic_is_open(qapp):

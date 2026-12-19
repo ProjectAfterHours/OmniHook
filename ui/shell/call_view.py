@@ -7,7 +7,7 @@ appears only when the intelligence engine registers an available panel.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWidgets import QFrame, QHBoxLayout, QPushButton, QTabWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QFrame, QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
 from core import intelligence
 from core.services import history, people
@@ -102,20 +102,6 @@ class CallView(QWidget):
         v.addSpacing(6)
         self._codec = label("", "chip")
         v.addWidget(self._codec, 0, Qt.AlignmentFlag.AlignHCenter)
-        # Start the phone menu assistant for this call (when it isn't set to
-        # start on every call); the menu then appears in the side panel.
-        self.read_menu = QPushButton("Read phone menu")
-        self.read_menu.setProperty("kind", "chip")
-        self.read_menu.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.read_menu.setToolTip("Listen to this call's phone menu and show its options as "
-                                  "buttons. Works offline; nothing is recorded.")
-        self.read_menu.clicked.connect(self._read_menu)
-        v.addSpacing(8)
-        v.addWidget(self.read_menu, 0, Qt.AlignmentFlag.AlignHCenter)
-        eng = getattr(ctx, "intelligence", None)
-        if eng is not None:
-            eng.session_changed.connect(self._update_read_menu)
-            eng.status_changed.connect(self._update_read_menu)
         from ui.shell.components.multicall import MultiCallPanel
         self.calls_panel = MultiCallPanel(ctx)
         self.calls_panel.setMaximumWidth(460)
@@ -188,25 +174,6 @@ class CallView(QWidget):
             self._update_codec()
         elif name in ("audio_link", "codec"):
             self._update_codec()
-        if name in ("call", "calls"):
-            self._update_read_menu()
-
-    def _update_read_menu(self):
-        if not hasattr(self, "read_menu"):
-            return
-        eng = getattr(self.ctx, "intelligence", None)
-        show = eng is not None and eng.can_read_menu_now() and len(self.ctx.state.calls) <= 1
-        self.read_menu.setVisible(bool(show))
-        if show:
-            from ui.design import icons
-            from ui.shell.widgets import palette
-            self.read_menu.setIcon(icons.icon("keypad", palette().accent, 16))
-
-    def _read_menu(self):
-        eng = getattr(self.ctx, "intelligence", None)
-        if eng is not None:
-            eng.read_menu_now()
-        self._update_read_menu()
 
     def _update_timer(self):
         c = self.ctx.state.call

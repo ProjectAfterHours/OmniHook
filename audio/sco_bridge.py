@@ -141,7 +141,7 @@ class SCOBridge:
         self._link: dict = {}
         self._play_state: Optional[dict] = None
         # Optional non-blocking listener on decoded remote audio
-        # (intelligence.tap.PcmTap.offer). Never blocks the SCO loop.
+        # (e.g. a speech listener). Never blocks the SCO loop.
         self.rx_tap = None
         # Called as on_link_lost(why, seconds_running) when the phone side
         # closes the link unexpectedly (not on our own stop).

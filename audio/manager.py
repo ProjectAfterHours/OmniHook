@@ -138,7 +138,7 @@ class AudioManager:
 
     def set_rx_tap(self, tap) -> None:
         """Install (or remove with None) a non-blocking listener on decoded
-        remote audio. Used by the phone menu assistant; never blocks SCO."""
+        remote audio (for an optional listener); never blocks SCO."""
         self._bridge.rx_tap = tap
 
     def set_call_devices(self, output_sink: str, input_source: str):

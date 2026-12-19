@@ -43,14 +43,6 @@ class IntelligenceCard(Card):
         self.voice = self._switch("Voice dialing", opts.voice_dial, "voice_dial",
                                   "Press the microphone in the dialer and say a name or number. "
                                   "You always confirm before anything is dialled.")
-        self.body.addWidget(hline())
-        self.ivr = self._switch("Read phone menus on every call", opts.ivr_assist, "ivr_assist",
-                                "Listens to automated menus (\u201cpress 1 for billing\u201d) and shows "
-                                "the choices as buttons. When this is off, use \u201cRead phone menu\u201d "
-                                "on the call screen for one call. Only the other side is heard.")
-        self.body.addWidget(hline())
-        self.learn = self._switch("Remember phone menus", opts.learn_menus, "learn_menus",
-                                  "Keeps the menu choices for each number you call, on this computer")
         engine.status_changed.connect(self.refresh)
         engine.install_progress.connect(self._progress)
         engine.install_finished.connect(self._finished)
@@ -89,10 +81,8 @@ class IntelligenceCard(Card):
             self.install_btn.setText(f"Install ({self.engine.spec.approx_mb} MB download)")
         self.install_btn.setEnabled(bool(st.engine) or st.model)
         ready = st.ready
-        for sw in (self.voice, self.ivr):
-            sw.setEnabled(ready)
+        self.voice.setEnabled(ready)
         self.voice.setToolTip("" if ready else "Install the speech model first")
-        self.ivr.setToolTip("" if ready else "Install the speech model first")
 
     def _install_clicked(self):
         if self.engine.installing:

@@ -95,10 +95,6 @@ class HandsFreeApp(QObject):
                                   dial=self._dial_additional)
 
         self._init_ui()
-        intel = getattr(self._window, "intelligence", None)
-        if intel is not None:
-            intel.attach_audio(self._audio.set_rx_tap,
-                               lambda: (self._audio.link_info() or {}).get("sample_rate") or 16000)
         self._connect_bridge_signals()
         self._apply_saved_audio_settings()
         self._window.apply_theme(self._cfg.ui.theme)
@@ -952,7 +948,7 @@ class HandsFreeApp(QObject):
             setattr(self._cfg.ui, key, value)
         elif key.startswith("intelligence."):
             sub = key.split(".", 1)[1]
-            if sub in ("voice_dial", "ivr_assist", "save_transcripts", "learn_menus"):
+            if sub in ("voice_dial", "save_transcripts"):
                 setattr(self._cfg.intelligence, sub, bool(value))
                 set_config_value("intelligence", sub, bool(value))
             return

@@ -886,35 +886,6 @@ def test_voice_chip_visible_only_with_provider_and_empty_field(shell, qapp):
         registry.set_voice_provider(None)
 
 
-def test_read_phone_menu_button(shell, qapp):
-    from PyQt6.QtCore import QObject, pyqtSignal
-    from core.state import CallInfo, CallPhase
-
-    class Eng(QObject):
-        session_changed = pyqtSignal()
-        status_changed = pyqtSignal()
-        running = False
-        def can_read_menu_now(self):
-            return not self.running and st.call.phase == CallPhase.ACTIVE
-        def read_menu_now(self):
-            self.running = True
-            self.session_changed.emit()
-
-    w, st, store, rec = shell
-    eng = Eng()
-    w.ctx.intelligence = eng
-    cv = w.call_view
-    eng.session_changed.connect(cv._update_read_menu)
-    st.set("call", CallInfo(phase=CallPhase.DIALING, number="+18004624726", direction="outgoing"))
-    assert cv.read_menu.isHidden()                       # not until the call connects
-    st.set("call", CallInfo(phase=CallPhase.ACTIVE, number="+18004624726", direction="outgoing"))
-    assert not cv.read_menu.isHidden() and cv.read_menu.text() == "Read phone menu"
-    cv.read_menu.click()
-    assert eng.running and cv.read_menu.isHidden()
-    st.set("call", CallInfo())
-    w.ctx.intelligence = None
-
-
 def test_tray_dial_by_voice(shell, qapp):
     from PyQt6.QtCore import QObject, pyqtSignal
     from core.intelligence import VoiceState, registry

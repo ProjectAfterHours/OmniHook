@@ -238,16 +238,6 @@ QFrame#DeviceCard[clickable="true"]:hover {{ border-color: {p.accent}; }}
 QFrame#DeviceCard:focus {{ border: 1px solid {p.accent}; }}
 QFrame#Suggestions {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: {r['lg']}px; }}
 QFrame#IntelPanel {{ background: {p.surface}; border-left: 1px solid {p.outline}; }}
-QPushButton[kind="ivr"] {{ background: {p.surface_alt}; border: 1px solid {p.outline}; border-radius: 10px;
-    text-align: left; padding: 0; }}
-QPushButton[kind="ivr"]:hover {{ background: {p.hover}; }}
-QPushButton[kind="ivr"]:focus {{ border: 1px solid {p.accent}; }}
-QPushButton[kind="ivr"][person="true"] {{ border: 1px solid {p.success}; }}
-QPushButton[kind="ivr"][live="false"] {{ border-style: dashed; }}
-#IvrKey {{ background: {p.surface}; border-radius: 13px; font-weight: 700; min-height: 26px; }}
-#IvrPrompt {{ background: {p.accent_soft}; border-radius: 8px; padding: 8px; }}
-#IvrCaption {{ background: {p.surface_alt}; border-radius: 8px; padding: 6px 8px; font-style: italic; }}
-#IvrSay {{ background: {p.surface_alt}; border-radius: 8px; padding: 8px 10px; line-height: 150%; }}
 #MultiCall {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: 14px; }}
 #WaitingCall {{ background: {p.accent_soft}; border: 1px solid {p.accent}; border-radius: 14px; }}
 #CallRow {{ background: transparent; border-radius: 10px; }}
