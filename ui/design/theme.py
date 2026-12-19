@@ -237,6 +237,7 @@ QPushButton[kind="device"][unavailable="true"] {{ color: {p.warning}; border-col
 QFrame#DeviceCard[clickable="true"]:hover {{ border-color: {p.accent}; }}
 QFrame#DeviceCard:focus {{ border: 1px solid {p.accent}; }}
 QFrame#Suggestions {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: {r['lg']}px; }}
+QLabel#Toast {{ background: {p.text}; color: {p.surface}; border-radius: 10px; padding: 8px 12px; }}
 QFrame#IntelPanel {{ background: {p.surface}; border-left: 1px solid {p.outline}; }}
 #MultiCall {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: 14px; }}
 #WaitingCall {{ background: {p.accent_soft}; border: 1px solid {p.accent}; border-radius: 14px; }}

@@ -971,3 +971,64 @@ def test_compact_window_never_grows_while_typing(shell, qapp):
             qapp.processEvents()
         assert c.height() == 610, t
     c.hide()
+
+
+def _toast_text(win):
+    from ui.shell.components.toast import _Toast
+    t = win.findChild(_Toast, "Toast")
+    return t.text() if t is not None and not t.isHidden() else ""
+
+
+def test_mic_change_says_so(shell, qapp, monkeypatch):
+    from ui.shell.components.controls import AudioSelector
+    w, st, store, rec = shell
+    devs = [ad.AudioDevice("", "System default"),
+            ad.AudioDevice("alsa_input.usb-Apple_Inc._Studio_Display.mono-fallback",
+                           "Studio Display Mono"),
+            ad.AudioDevice("alsa_input.pci-0000_00_1f.3.HiFi__Mic2__source", "Built-in Microphone")]
+    monkeypatch.setattr(AudioSelector, "_devices", lambda self, out: [] if out else devs)
+    got = []
+    w.audio_input_changed.connect(got.append)
+    w.navigate("dialer")
+    sel = w.pages["dialer"].findChild(AudioSelector)
+    st.update("audio", input=devs[1].name)
+    sel._choose(False, devs[1].name)                  # same mic: nothing to say
+    assert _toast_text(w) == "" and got == []
+    sel._choose(False, devs[2].name)
+    assert got == [devs[2].name]
+    assert _toast_text(w) == "Microphone: Built-in Microphone"
+    w.hide()
+
+
+def test_voice_miss_names_the_mic(shell, qapp):
+    from core.intelligence import VoiceState, registry
+    from PyQt6.QtCore import QObject, pyqtSignal
+
+    class Prov(QObject):
+        state_changed = pyqtSignal(object)
+        intent = pyqtSignal(object)
+
+        def available(self):
+            return True
+
+        def start(self):
+            self.state_changed.emit(VoiceState.LISTENING)
+
+        def cancel(self):
+            self.state_changed.emit(VoiceState.READY)
+
+    w, st, store, rec = shell
+    w.show()
+    w.navigate("dialer")
+    e = w.pages["dialer"].entry
+    p = Prov()
+    registry.set_voice_provider(p)
+    try:
+        qapp.processEvents()
+        p.state_changed.emit(VoiceState.LISTENING)
+        assert _toast_text(w) == ""
+        p.state_changed.emit(VoiceState.FAILED)
+        assert _toast_text(w).startswith("Didn't catch that.\nListening with: ")
+    finally:
+        registry.set_voice_provider(None)
+        w.hide()

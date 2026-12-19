@@ -241,7 +241,14 @@ class AudioSelector(QWidget):
         m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
 
     def _choose(self, out: bool, name: str):
+        st = self.ctx.state
+        if name == (st.audio.output if out else st.audio.input):
+            return
         self.ctx.command("audio_output" if out else "audio_input", name)
+        # Say what changed: one click here changes calls (and dial by voice).
+        from ui.shell.components.toast import show_toast
+        what = "Speaker" if out else "Microphone"
+        show_toast(self, f"{what}: {ad.short_label(name, self._devices(out))}")
 
 
 # ── Compact connection indicator ─────────────────────────────────────────────

@@ -211,6 +211,8 @@ class NumberEntry(QWidget):
         self.voice_chip.clicked.connect(self.voice.click)
         v.addWidget(self.voice_chip, 0, Qt.AlignmentFlag.AlignHCenter)
         self.voice.state_changed.connect(self._update_voice_chip)
+        self.voice.state_changed.connect(self._voice_missed)
+        self._voice_was = None
         self.voice_chip.hide()
         self._update_voice_chip()
 
@@ -336,6 +338,20 @@ class NumberEntry(QWidget):
             self.voice_chip.setIcon(icons.icon("mic", p.accent, 16))
             self.voice_chip.setToolTip("Dial by voice (Ctrl+Shift+V). Works offline; "
                                        "you confirm before anything is dialled.")
+
+    def _voice_missed(self):
+        """Nothing understood: say which microphone was listening, since the
+        wrong one picked by accident is the usual reason."""
+        st, was = self.voice.state, self._voice_was
+        self._voice_was = st
+        if st != VoiceState.FAILED or was == VoiceState.FAILED or not self.isVisible():
+            return
+        from core.services import audio_devices as ad
+        from ui.shell.components.toast import show_toast
+        w = getattr(self.ctx, "audio_devices", None)
+        devices = w.inputs() if w is not None else ad.list_inputs()
+        mic = ad.short_label(self.ctx.state.audio.input, devices)
+        show_toast(self, f"Didn't catch that.\nListening with: {mic}", below=self.frame)
 
     def start_voice(self):
         if not self.voice.isHidden() and self.voice.isEnabled():

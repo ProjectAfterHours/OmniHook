@@ -160,6 +160,13 @@ _CONTROLLER = re.compile(r"^.*?(?:High Definition Audio Controller|HD Audio Cont
                          r"Audio Controller|Audio)\s+", re.IGNORECASE)
 
 
+def short_label(selected: str, devices: list[AudioDevice]) -> str:
+    """Short name of the chosen device as people see it ('Studio Display',
+    'Built-in Microphone', 'System default')."""
+    text, ok = selection_label(selected, devices)
+    return friendly_name(text) if ok else text
+
+
 def friendly_name(description: str) -> str:
     """Short label for a device: 'Studio Display Analog Stereo' → 'Studio Display',
     'Alder Lake PCH-P High Definition Audio Controller Headphones' → 'Built-in Headphones'."""
