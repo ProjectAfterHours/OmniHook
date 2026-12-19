@@ -117,6 +117,12 @@ class Facts:
     fix_tried: bool = False                 # Fix it already ran this session
     studio_display: bool = False            # an Apple Studio Display speaker is present
     studio_fixed: bool = False              # its clock rule is already configured
+    # Voice dialing: None (not available in this build or turned off in
+    # Settings), "ready", "missing" (no speech model yet), "installing",
+    # "no_engine" (Vosk isn't installed)
+    voice: Optional[str] = None
+    voice_mb: int = 40
+    voice_progress: tuple = (0, 0)          # downloaded, total bytes
 
 
 def evaluate(f: Facts) -> tuple:
@@ -177,6 +183,25 @@ def evaluate(f: Facts) -> tuple:
             "Settings › Connected devices › Pair new device). On Android, "
             "allow contact sharing when it asks.",
             "open_bluetooth", "Open Bluetooth settings"))
+    if f.voice == "ready":
+        out.append(Check("voice", OK, "Voice dialing ready"))
+    elif f.voice == "missing":
+        out.append(Check(
+            "voice", SUGGEST, f"Voice dialing: download the speech model ({f.voice_mb} MB)",
+            "Lets you dial by saying a name (Ctrl+Shift+V or the microphone button). "
+            "It runs on this computer: nothing you say is sent anywhere. Typing names "
+            "works without it.", "install_voice", "Download"))
+    elif f.voice == "installing":
+        done, total = f.voice_progress
+        amount = (f"{done // 1_000_000} of {total // 1_000_000} MB" if total
+                  else "starting")
+        out.append(Check("voice", INFO, f"Downloading the speech model… {amount}",
+                         "", "cancel_voice", "Cancel"))
+    elif f.voice == "no_engine":
+        out.append(Check(
+            "voice", INFO, "Voice dialing isn't installed",
+            "This copy of OmniHook was installed without the Vosk speech engine. "
+            "Reinstall with voice (scripts/install.sh without --no-voice) to use it."))
     if f.studio_display:
         if f.studio_fixed:
             out.append(Check("studio_display", OK,

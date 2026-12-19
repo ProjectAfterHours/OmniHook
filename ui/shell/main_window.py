@@ -449,8 +449,18 @@ class ShellWindow(QWidget):
         rep = self.state.setup
         if not rep.checked or rep.busy or self._setup_announced:
             return
+        settings = QSettings("OmniHook", "OmniHook")
+        first_run = not settings.value("shell/setup_seen", False, type=bool)
+        if (first_run and rep.ready and any(c.status == "suggest" for c in rep.checks)
+                and self.isVisible()):
+            # First run with everything working: show the recommendations once.
+            self._setup_announced = True
+            settings.setValue("shell/setup_seen", True)
+            self.command("navigate", "setup")
+            return
         if rep.problems and all(c.key != "calls_role" or c.status != "info" for c in rep.checks):
             self._setup_announced = True
+            settings.setValue("shell/setup_seen", True)
             if self.isVisible() or (self.mode == "compact" and self.compact.isVisible()):
                 self.command("navigate", "setup")
             else:
@@ -460,6 +470,7 @@ class ShellWindow(QWidget):
                     actions=[("default", "Open")])
         elif rep.ready:
             self._setup_announced = True
+            settings.setValue("shell/setup_seen", True)
 
     def _who(self) -> str:
         c = self.state.call

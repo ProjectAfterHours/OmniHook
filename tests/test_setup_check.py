@@ -374,3 +374,94 @@ def test_studio_apply_from_controller(qapp, monkeypatch):
     st, ctl, *_ = make_ctl(qapp, monkeypatch, {"bluez": True, "adapters": ON, "phones": [PHONE]})
     ctl.action("fix_studio_display")
     assert wait(qapp, lambda: st.setup.message == "Applied." and not st.setup.busy)
+
+
+# ── Voice dialing download ───────────────────────────────────────────────────
+
+def _voice(f_voice, **kw):
+    f = sc.Facts(adapters=ON, phones=[PHONE], registration=sc.REG_OK, voice=f_voice, **kw)
+    r = sc.SetupReport(sc.evaluate(f), checked=True)
+    return r, [c for c in r.checks if c.key == "voice"]
+
+
+def test_voice_check_states():
+    r, (c,) = _voice("missing", voice_mb=40)
+    assert c.status == sc.SUGGEST and c.action == "install_voice" and "40 MB" in c.title
+    assert r.ready                                   # a recommendation, not a blocker
+    _, (c,) = _voice("installing", voice_progress=(12_000_000, 40_000_000))
+    assert c.status == sc.INFO and "12 of 40 MB" in c.title and c.action == "cancel_voice"
+    _, (c,) = _voice("ready")
+    assert c.status == sc.OK
+    _, (c,) = _voice("no_engine")
+    assert c.status == sc.INFO and "--no-voice" in c.detail
+    _, none = _voice(None)
+    assert none == []
+
+
+from PyQt6.QtCore import QObject, pyqtSignal
+
+
+class FakeEngine(QObject):
+    status_changed = pyqtSignal()
+    install_progress = pyqtSignal(int, int)
+    install_finished = pyqtSignal(bool, str)
+
+    def __init__(self):
+        super().__init__()
+        self.spec = SimpleNamespace(approx_mb=40)
+        self.cfg = SimpleNamespace(intelligence=SimpleNamespace(voice_dial=True))
+        self.installing = False
+        self.model = False
+        self.cancelled = False
+
+    def status(self):
+        return SimpleNamespace(ready=self.model, engine="0.3.45")
+
+    def install(self):
+        self.installing = True
+        self.status_changed.emit()
+
+    def cancel_install(self):
+        self.cancelled = True
+
+    def finish(self, ok=True):
+        self.installing = False
+        self.model = ok
+        self.install_finished.emit(ok, "" if ok else "Couldn't download the speech model.")
+        self.status_changed.emit()
+
+
+def test_controller_downloads_voice_model_with_progress(qapp, monkeypatch):
+    st, ctl, *_ = make_ctl(qapp, monkeypatch, {"bluez": True, "adapters": ON, "phones": [PHONE]})
+    eng = FakeEngine()
+    ctl._voice = lambda: eng
+    ctl.on_registration(sc.REG_OK, "")
+    voice = lambda: next((c for c in st.setup.checks if c.key == "voice"), None)
+    assert wait(qapp, lambda: voice() is not None and voice().action == "install_voice")
+    ctl.action("install_voice")
+    assert eng.installing and voice().status == sc.INFO
+    eng.install_progress.emit(20_000_000, 40_000_000)
+    assert "20 of 40 MB" in voice().title
+    ctl.action("cancel_voice")
+    assert eng.cancelled
+    eng.finish(ok=True)
+    assert voice().status == sc.OK and "Voice dialing is ready" in st.setup.message
+
+
+def test_setup_page_download_button(qapp):
+    from ui.shell.context import ShellContext
+    from ui.shell.pages.setup import SetupPage
+    st = AppState()
+    sent = []
+    ctx = ShellContext(state=st, contacts=None, cfg=None, dial=lambda n: None,
+                       command=lambda *a: sent.append(a), suggestions=None, audio_devices=None,
+                       intelligence=None)
+    page = SetupPage(ctx)
+    r, _ = _voice("missing")
+    st.set("setup", r)
+    page.buttons["install_voice"].click()
+    r, _ = _voice("installing", voice_progress=(1_000_000, 40_000_000))
+    st.set("setup", r)
+    assert page.buttons["cancel_voice"].isEnabled()
+    page.buttons["cancel_voice"].click()
+    assert sent == [("setup_action", "install_voice"), ("setup_action", "cancel_voice")]

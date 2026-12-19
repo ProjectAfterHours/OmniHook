@@ -247,6 +247,7 @@ class HandsFreeApp(QObject):
         self._setup = SetupController(
             self._state, hfp=lambda: getattr(self, "_hfp", None),
             power_on=self._on_bt_power_on_requested,
+            voice=lambda: getattr(self._window, "intelligence", None),
             on_ready=lambda: None if self._current_device_path else self._on_reconnect_requested(),
             parent=self)
         b.sig_registration.connect(self._setup.on_registration)

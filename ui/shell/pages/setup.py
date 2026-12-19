@@ -86,11 +86,11 @@ class SetupPage(QWidget):
             if c.detail and c.status != OK:
                 text.addWidget(label(c.detail, "caption", wrap=True))
             row.addLayout(text, 1)
-            if c.action and c.status in (PROBLEM, SUGGEST):
+            if c.action and (c.status in (PROBLEM, SUGGEST) or c.action == "cancel_voice"):
                 b = QPushButton(c.action_label)
                 if c.action == "fix_calls":
                     b.setProperty("kind", "primary")
-                b.setEnabled(not rep.busy)
+                b.setEnabled(not rep.busy or c.action == "cancel_voice")
                 b.clicked.connect(lambda _=False, a=c.action: self.ctx.command("setup_action", a))
                 row.addWidget(b, 0, Qt.AlignmentFlag.AlignTop)
                 self.buttons[c.action] = b

@@ -1331,3 +1331,21 @@ def test_setup_action_command_and_fix_button_on_phone_card(shell, qapp):
     w.navigate("contacts")
     w._connect_preferred()
     assert w.stack.currentWidget() is w.pages["setup"]
+
+
+def test_first_run_shows_recommendations_once(shell, qapp):
+    from PyQt6.QtCore import QSettings
+    from core.services import setup_check as sc
+    w, st, _, _ = shell
+    QSettings("OmniHook", "OmniHook").remove("shell/setup_seen")
+    w.navigate("contacts")
+    ready_with_tip = sc.SetupReport(sc.evaluate(sc.Facts(
+        adapters=[{"powered": True}], phones=[{"name": "Pixel", "path": "/p"}],
+        registration=sc.REG_OK, voice="missing")), checked=True)
+    st.set("setup", ready_with_tip)
+    assert w.stack.currentWidget() is w.pages["setup"]
+    assert QSettings("OmniHook", "OmniHook").value("shell/setup_seen", type=bool)
+    w._setup_announced = False                       # as on the next start
+    w.navigate("contacts")
+    st.set("setup", sc.SetupReport(ready_with_tip.checks, True, message="x"))
+    assert w.stack.currentWidget() is w.pages["contacts"]

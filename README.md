@@ -158,8 +158,9 @@ Python environment in `.venv` with Vosk, and add OmniHook to your app grid.
 OmniHook checks this computer when it starts and opens its **Set up** page if
 something needs doing: Bluetooth off, no phone paired, or Ubuntu's audio
 service holding the phone-call role (see below). Each item has its fix next
-to it. It also recommends fixes it knows for your hardware, such as the
-Apple Studio Display's call static. You can run the check again any time from Diagnostics › Set-up check.
+to it. It also recommends the extras: downloading the offline speech model for
+voice dialing (40 MB), and fixes it knows for your hardware, such as the
+Apple Studio Display's call static. On the first run it shows these once. You can run the check again any time from Diagnostics › Set-up check.
 
 ---
 

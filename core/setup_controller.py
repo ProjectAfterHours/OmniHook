@@ -32,6 +32,7 @@ class SetupController(QObject):
                  fixer: Callable = sc.apply_calls_fix, roles: Callable = sc.roles_claim_hf,
                  studio: Callable = lambda: (sc.studio_display_present(), sc.studio_fix_present()),
                  studio_fixer: Callable = sc.apply_studio_fix,
+                 voice: Callable[[], object] = lambda: None,
                  parent=None):
         super().__init__(parent)
         self._state = state
@@ -43,6 +44,10 @@ class SetupController(QObject):
         self._roles = roles
         self._studio = studio
         self._studio_fixer = studio_fixer
+        self._voice = voice                  # -> IntelligenceEngine or None
+        self._voice_bound = None
+        self._voice_progress = (0, 0)
+        self._last_facts: dict = {}
         self._registration = sc.REG_PENDING
         self._registration_detail = ""
         self._fix_tried = False
@@ -92,14 +97,55 @@ class SetupController(QObject):
         threading.Thread(target=work, daemon=True, name="SetupCheck").start()
 
     # ── Result ───────────────────────────────────────────────────────────────
+    def _bind_voice(self, eng):
+        if eng is None or eng is self._voice_bound:
+            return
+        self._voice_bound = eng
+        eng.status_changed.connect(self._reapply)
+        eng.install_progress.connect(self._on_voice_progress)
+        eng.install_finished.connect(self._on_voice_finished)
+
+    def _voice_facts(self) -> dict:
+        eng = self._voice()
+        self._bind_voice(eng)
+        if eng is None:
+            return {"voice": None}
+        mb = getattr(eng.spec, "approx_mb", 40)
+        if eng.installing:
+            return {"voice": "installing", "voice_mb": mb, "voice_progress": self._voice_progress}
+        if not eng.cfg.intelligence.voice_dial:
+            return {"voice": None}
+        st = eng.status()
+        if st.ready:
+            return {"voice": "ready", "voice_mb": mb}
+        return {"voice": "no_engine" if not st.engine else "missing", "voice_mb": mb}
+
+    def _on_voice_progress(self, done: int, total: int):
+        self._voice_progress = (done, total)
+        self._reapply()
+
+    def _on_voice_finished(self, ok: bool, msg: str):
+        self._voice_progress = (0, 0)
+        self._message = ("Voice dialing is ready: press Ctrl+Shift+V or the microphone button."
+                         if ok else msg)
+        self._reapply()
+
+    def _reapply(self):
+        if self._last_facts:
+            self._apply(self._last_facts)
+
     @pyqtSlot(object)
     def _apply(self, d: dict):
+        self._last_facts = d
+        d = {**d, **self._voice_facts()}
         facts = sc.Facts(bluez=d.get("bluez", False), adapters=d.get("adapters", []),
                          phones=d.get("phones", []), registration=self._registration,
                          registration_detail=self._registration_detail,
                          roles_claim_hf=d.get("roles_claim_hf"), fix_tried=self._fix_tried,
                          studio_display=d.get("studio_display", False),
-                         studio_fixed=d.get("studio_fixed", False))
+                         studio_fixed=d.get("studio_fixed", False),
+                         voice=d.get("voice"), voice_mb=d.get("voice_mb", 40),
+                         voice_progress=d.get("voice_progress", (0, 0)))
         report = sc.SetupReport(checks=sc.evaluate(facts), checked=True,
                                 busy=self._busy, message=self._message)
         if report.problems:
@@ -126,6 +172,13 @@ class SetupController(QObject):
             self._fix_calls()
         elif key == "fix_studio_display":
             self._fix_studio()
+        elif key in ("install_voice", "cancel_voice"):
+            eng = self._voice()
+            if eng is not None:
+                self._bind_voice(eng)
+                self._message = ""
+                (eng.install if key == "install_voice" else eng.cancel_install)()
+                self._reapply()
         elif key == "power_on":
             self._power_on()
         elif key == "open_bluetooth":
