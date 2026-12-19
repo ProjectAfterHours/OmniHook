@@ -37,6 +37,7 @@ from ui.shell.pages.messages import MessagesPage
 from ui.shell.pages.recents import RecentsPage
 from ui.shell.pages.settings import SettingsPage
 from ui.shell.pages.setup import SetupPage
+from ui.shell.pages.phone_screen import PhoneScreenPage
 from ui.shell.sidebar import NAV, NAV_BOTTOM, Sidebar
 from ui.shell.widgets import retheme_tree, set_palette
 
@@ -149,6 +150,7 @@ class ShellWindow(QWidget):
             "diagnostics": DiagnosticsPage(self.ctx, self.log_handler),
             "device": DevicePage(self.ctx),
             "setup": SetupPage(self.ctx),
+            "phone_screen": PhoneScreenPage(self.ctx),
         }
         for p in self.pages.values():
             self.stack.addWidget(p)

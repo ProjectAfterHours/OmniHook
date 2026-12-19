@@ -17,7 +17,8 @@ NAV = [("contacts", "Contacts", "users", "Ctrl+1"),
        ("favorites", "Favorites", "star", "Ctrl+2"),
        ("recents", "Recents", "clock", "Ctrl+3"),
        ("dialer", "Dialer", "keypad", "Ctrl+4"),
-       ("messages", "Messages", "message", "Ctrl+5")]
+       ("messages", "Messages", "message", "Ctrl+5"),
+       ("phone_screen", "Phone screen", "screen", "Ctrl+8")]
 NAV_BOTTOM = [("settings", "Settings", "settings", "Ctrl+6"),
               ("diagnostics", "Diagnostics", "pulse", "Ctrl+7")]
 

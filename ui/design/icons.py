@@ -87,6 +87,7 @@ PATHS: dict[str, str] = {
                 '<circle cx="7.8" cy="11" r="1" fill="currentColor"/>'
                 '<circle cx="10.5" cy="7.3" r="1" fill="currentColor"/>'
                 '<circle cx="15" cy="7.8" r="1" fill="currentColor"/>'),
+    "screen": '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
     "message": '<path d="M4 5.5h16v11H9l-5 4z"/>',
     "dot": '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
     "app": (f'<rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="currentColor" stroke="none"/>'

@@ -66,6 +66,12 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 - Runs in Chromium's sandbox (the package includes the AppArmor profile Ubuntu
   needs for that).
 
+### Phone screen (optional)
+- **See and use your phone's screen** in a window on your computer, with your
+  mouse and keyboard, over a USB cable. Uses
+  [scrcpy](https://github.com/Genymobile/scrcpy); nothing is installed on the
+  phone. The Phone screen page walks you through the one-time set-up.
+
 ### Desktop
 - **A new interface:** Contacts, Favorites, Recents, Dialer and Messages
   a keystroke apart (Ctrl+1 to Ctrl+5), plus Settings and Diagnostics; light,
@@ -185,6 +191,28 @@ that leaves that one role to OmniHook, then restarts WirePlumber (sound stops
 for a second). Every other Bluetooth audio role, such as headphones, is
 unchanged. No password is needed. To undo it, delete the file and run
 `systemctl --user restart wireplumber`.
+
+---
+
+## Phone screen
+
+Optional, and separate from calls. OmniHook opens
+[scrcpy](https://github.com/Genymobile/scrcpy) to show the phone's screen in a
+window. The **Phone screen** page lists each step and turns it green as it's
+done:
+
+1. Install the tools once: `sudo apt install scrcpy adb`
+2. Plug the phone into the computer with a USB cable that carries data.
+3. On the phone, turn on USB debugging: Settings › About phone › tap
+   **Build number** 7 times, then Settings › System › Developer options ›
+   **USB debugging**.
+4. When the phone asks **Allow USB debugging?**, tick "Always allow from this
+   computer" and tap **Allow**.
+
+Then click **Open phone screen**. Sound stays on the phone, so it never gets
+in the way of calls. USB debugging lets a computer you've allowed control the
+phone: only allow computers you trust, and turn it off in Developer options
+when you no longer want it.
 
 ---
 

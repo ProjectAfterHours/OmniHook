@@ -158,6 +158,7 @@ Maintainer: $MAINTAINER
 Installed-Size: $SIZE_KB
 Depends: $DEPENDS
 Recommends: apparmor
+Suggests: scrcpy, adb
 Section: comm
 Priority: optional
 Homepage: https://github.com/ProjectAfterHours/OmniHook
