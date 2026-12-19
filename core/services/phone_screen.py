@@ -42,7 +42,10 @@ class Status:
     serial: str = ""
     missing: list = field(default_factory=list)
     error: str = ""                     # last failure to show the user
+    message: str = ""                   # a short confirmation to show the user
     plugged: bool = False               # a phone is on USB (with or without debugging)
+    wifi: bool = False                  # connected over Wi-Fi rather than USB
+    busy: str = ""                      # "Switching to Wi-Fi…" and the like
 
     # The set-up checklist, one answer per step: True, False, or None (can't
     # tell yet because an earlier step isn't done).
@@ -54,6 +57,8 @@ class Status:
         if not tools:
             return {"tools": False, "plugged": None, "debugging": None, "allowed": None}
         adb_sees = self.state in (READY, UNAUTHORIZED, OFFLINE, OPEN)
+        if self.wifi and self.state in (READY, OPEN):
+            return {"tools": True, "plugged": True, "debugging": True, "allowed": True}
         plugged = adb_sees or self.plugged
         return {"tools": True,
                 "plugged": plugged,
@@ -99,9 +104,17 @@ def parse_devices(out: str) -> list[dict]:
     return found
 
 
+def is_wifi(serial: str) -> bool:
+    """192.168.1.5:5555 (and adb-…._adb-tls-connect._tcp) are network
+    connections; USB serials are plain."""
+    return ":" in serial or "._tcp" in serial
+
+
 def check(run: Callable[[list], str] = _run,
           which: Callable[[str], Optional[str]] = shutil.which,
-          vendors: Callable[[], set] = usb_vendors) -> Status:
+          vendors: Callable[[], set] = usb_vendors,
+          connect: str = "") -> Status:
+    """`connect`: a remembered Wi-Fi address to try when no phone is ready."""
     plugged = bool(vendors() & PHONE_VENDORS)
     missing = [t for t in ("scrcpy", "adb") if not which(t)]
     if missing:
@@ -112,14 +125,77 @@ def check(run: Callable[[list], str] = _run,
         logger.warning("Phone screen: adb failed: %s", e)
         return Status(NO_PHONE, plugged=plugged,
                       error="adb didn't answer. Unplug the phone and plug it in again.")
-    # Wireless connections and emulators look like host:port or emulator-N;
-    # prefer a USB phone, but take whatever is ready.
-    for want in ("device", "unauthorized", "offline"):
-        for d in devs:
+    usb = [d for d in devs if not is_wifi(d["serial"])]
+    wifi = [d for d in devs if is_wifi(d["serial"]) and d["state"] == "device"]
+    if connect and not any(d["state"] == "device" for d in usb) and not wifi:
+        try:
+            run(["adb", "connect", connect])
+            devs = parse_devices(run(["adb", "devices", "-l"]))
+            wifi = [d for d in devs if d["serial"] == connect and d["state"] == "device"]
+        except (OSError, subprocess.SubprocessError):
+            pass
+    # A ready USB phone first (faster), then Wi-Fi, then a USB phone that
+    # still needs something. A Wi-Fi connection that has gone stale (phone
+    # restarted or left the network) shows as offline: ignore it.
+    for d in usb:
+        if d["state"] == "device":
+            return Status(READY, model=d["model"], serial=d["serial"], plugged=True)
+    for d in wifi:
+        return Status(READY, model=d["model"], serial=d["serial"], plugged=plugged, wifi=True)
+    for want in ("unauthorized", "offline"):
+        for d in usb:
             if d["state"] == want:
-                state = {"device": READY, "unauthorized": UNAUTHORIZED, "offline": OFFLINE}[want]
+                state = {"unauthorized": UNAUTHORIZED, "offline": OFFLINE}[want]
                 return Status(state, model=d["model"], serial=d["serial"], plugged=True)
     return Status(NO_PHONE, plugged=plugged)
+
+
+WIFI_PORT = 5555
+
+
+def wifi_address(serial: str, run: Callable[[list], str] = _run) -> str:
+    """The phone's Wi-Fi IPv4 address, read over the USB connection."""
+    out = run(["adb", "-s", serial, "shell", "ip", "-f", "inet", "addr", "show", "wlan0"])
+    for line in out.splitlines():
+        line = line.strip()
+        if line.startswith("inet "):
+            return line.split()[1].split("/")[0]
+    return ""
+
+
+class SwitchError(Exception):
+    pass
+
+
+def switch_to_wifi(serial: str, run: Callable[[list], str] = _run,
+                   sleep: Callable[[float], None] = None) -> str:
+    """Make a USB-connected, allowed phone also listen for adb on Wi-Fi
+    (`adb tcpip`), connect to it, and return its address ("ip:5555").
+    Lasts until the phone restarts or USB debugging is turned off."""
+    import time
+    sleep = sleep or time.sleep
+    ip = wifi_address(serial, run)
+    if not ip:
+        raise SwitchError("The phone isn't on Wi-Fi. Connect it to the same Wi-Fi as this "
+                          "computer and try again.")
+    run(["adb", "-s", serial, "tcpip", str(WIFI_PORT)])
+    addr = f"{ip}:{WIFI_PORT}"
+    for _ in range(8):
+        sleep(1.0)
+        run(["adb", "connect", addr])
+        if any(d["serial"] == addr and d["state"] == "device"
+               for d in parse_devices(run(["adb", "devices", "-l"]))):
+            return addr
+    raise SwitchError("The phone didn't answer over Wi-Fi. Check that it's on the same "
+                      "network as this computer.")
+
+
+def back_to_usb(addr: str, run: Callable[[list], str] = _run):
+    """Stop the phone listening on Wi-Fi (it goes back to USB only)."""
+    try:
+        run(["adb", "-s", addr, "usb"])
+    finally:
+        run(["adb", "disconnect", addr])
 
 
 def command(st: Status) -> list:
@@ -133,9 +209,20 @@ class PhoneScreen(QObject):
     changed = pyqtSignal()
     _checked = pyqtSignal(object)
 
-    def __init__(self, checker: Callable[[], Status] = check, parent=None):
+    _switched = pyqtSignal(str, str)        # address, error
+
+    RETRY_WIFI_S = 20                       # how often to try the remembered address
+
+    def __init__(self, checker: Callable[..., Status] = check, parent=None,
+                 store=None, switcher: Callable = switch_to_wifi,
+                 unswitcher: Callable = back_to_usb):
         super().__init__(parent)
         self._checker = checker
+        self._store = store                 # QSettings-like; remembers the Wi-Fi address
+        self._switcher = switcher
+        self._unswitcher = unswitcher
+        self._last_try = 0.0
+        self._switched.connect(self._on_switched)
         self.status = Status()
         self._open_after_check = False
         self._busy = False
@@ -155,11 +242,109 @@ class PhoneScreen(QObject):
         if self._busy:
             return
         self._busy = True
-        threading.Thread(target=lambda: self._checked.emit(self._checker()),
+        import time
+        addr = self.wifi_address
+        connect = ""
+        if addr and time.monotonic() - self._last_try >= self.RETRY_WIFI_S:
+            self._last_try = time.monotonic()
+            connect = addr
+        threading.Thread(target=lambda: self._checked.emit(self._checker(connect=connect)),
                          name="phone-screen-check", daemon=True).start()
+
+    # ── Wi-Fi ──
+    def _settings(self):
+        if self._store is None:
+            from PyQt6.QtCore import QSettings
+            self._store = QSettings("OmniHook", "OmniHook")
+        return self._store
+
+    @property
+    def wifi_address(self) -> str:
+        return self._settings().value("phone_screen/wifi", "") or ""
+
+    def switch_to_wifi(self):
+        st = self.status
+        if self.status.busy or st.state != READY or st.wifi:
+            return
+        st.busy, st.error = "Switching to Wi-Fi…", ""
+        self.changed.emit()
+        serial = st.serial
+
+        def run():
+            try:
+                self._switched.emit(self._switcher(serial), "")
+            except SwitchError as e:
+                self._switched.emit("", str(e))
+            except Exception as e:              # keep the page informed whatever happens
+                logger.warning("Phone screen: switch to Wi-Fi failed: %s", e)
+                self._switched.emit("", "Couldn't switch to Wi-Fi. Try again.")
+
+        threading.Thread(target=run, name="phone-screen-wifi", daemon=True).start()
+
+    def _on_switched(self, addr: str, err: str):
+        self.status.busy = ""
+        if addr:
+            self._settings().setValue("phone_screen/wifi", addr)
+            self._settings().setValue("phone_screen/unplugged", False)
+            logger.info("Phone screen: switched to Wi-Fi")
+            self.status.error = ""
+            self.status.message = "On Wi-Fi now. You can unplug the cable."
+        else:
+            self.status.error = err
+        self.changed.emit()
+        self._last_try = 0.0
+        self.refresh()
+
+    def stop_wifi(self, quiet: bool = False):
+        """Back to USB only: the phone stops listening on Wi-Fi."""
+        addr = self.wifi_address or (self.status.serial if self.status.wifi else "")
+        self._settings().remove("phone_screen/wifi")
+        self._settings().remove("phone_screen/unplugged")
+        if self.is_open and self.status.wifi:
+            self.close()
+        if addr:
+            def run():
+                try:
+                    self._unswitcher(addr)
+                except Exception as e:
+                    logger.info("Phone screen: back to USB: %s", e)
+                st = self._checker()
+                if quiet and st.state == READY:
+                    st.message = "Plugged in again, so Wi-Fi debugging is off to save battery."
+                self._checked.emit(st)
+            self._busy = True
+            threading.Thread(target=run, name="phone-screen-usb", daemon=True).start()
+        logger.info("Phone screen: back to USB only")
 
     def _on_checked(self, st: Status):
         self._busy = False
+        prev = self.status
+        addr = self.wifi_address
+        usb_ready = st.state == READY and not st.wifi
+        if addr:
+            store = self._settings()
+            unplugged = store.value("phone_screen/unplugged", False, type=bool)
+            if not usb_ready and not unplugged:
+                # The cable has come out since the switch: from now on, plugging
+                # it back in means "back to USB".
+                store.setValue("phone_screen/unplugged", True)
+            elif usb_ready and unplugged:
+                # Plugged back in: turn Wi-Fi debugging off to save the battery.
+                self._busy = False
+                self.status = st
+                st.message = "Plugged in again, so Wi-Fi debugging is off to save battery."
+                self.stop_wifi(quiet=True)
+                self.changed.emit()
+                return
+            elif usb_ready:
+                st.message = "Switched to Wi-Fi. You can unplug the cable now."
+        if st.state == prev.state and st.wifi == prev.wifi:
+            # Keep what the user was last told until something changes.
+            st.error = st.error or prev.error
+            st.message = st.message or prev.message
+        if self.wifi_address and not st.wifi and st.state != READY and not st.error:
+            st.error = ("The Wi-Fi connection was lost: the phone may have restarted or left "
+                        "this network. Plug it in once and click Switch to Wi-Fi again.")
         self.status = st
         want, self._open_after_check = self._open_after_check, False
         if want and st.state == READY:
@@ -200,7 +385,8 @@ class PhoneScreen(QObject):
         if p is None:
             return
         err = ""
-        if code not in (0, None) and not getattr(self, "_closing", False):
+        if code not in (0, None) and not getattr(self, "_closing", False) and not (
+                self.status.wifi and "disconnected" in self._tail.lower()):
             lines = [l for l in self._tail.splitlines() if "ERROR" in l or "error" in l]
             err = (lines[-1].split("ERROR:", 1)[-1].strip() if lines
                    else "The phone screen closed unexpectedly.")

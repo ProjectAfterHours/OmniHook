@@ -70,7 +70,8 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 - **See and use your phone's screen** in a window on your computer, with your
   mouse and keyboard, over a USB cable. Uses
   [scrcpy](https://github.com/Genymobile/scrcpy); nothing is installed on the
-  phone. The Phone screen page walks you through the one-time set-up.
+  phone. The Phone screen page walks you through the one-time set-up, and
+**Switch to Wi-Fi** lets you unplug and keep going.
 
 ### Desktop
 - **A new interface:** Contacts, Favorites, Recents, Dialer and Messages
@@ -209,8 +210,16 @@ done:
 4. When the phone asks **Allow USB debugging?**, tick "Always allow from this
    computer" and tap **Allow**.
 
-Then click **Open phone screen**. Sound stays on the phone, so it never gets
-in the way of calls. USB debugging lets a computer you've allowed control the
+Then click **Open phone screen**.
+
+**No cable:** while the phone is plugged in, click **Switch to Wi-Fi**, then
+unplug it and carry on over Wi-Fi. There's nothing to pair or type: OmniHook
+tells the phone to accept connections over Wi-Fi (`adb tcpip`) and remembers
+its address, reconnecting by itself. It lasts until the phone restarts; then
+plug in once and switch again. Plugging the cable back in turns Wi-Fi
+debugging off again to save battery, as does **Back to USB only**.
+
+Sound stays on the phone, so it never gets in the way of calls. USB debugging lets a computer you've allowed control the
 phone: only allow computers you trust, and turn it off in Developer options
 when you no longer want it.
 

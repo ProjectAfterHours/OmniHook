@@ -64,8 +64,17 @@ class PhoneScreenPage(QWidget):
         self.open_btn.clicked.connect(self.screen.open)
         self.close_btn = QPushButton("Close it")
         self.close_btn.clicked.connect(self.screen.close)
+        self.wifi_btn = QPushButton("Switch to Wi-Fi")
+        self.wifi_btn.setToolTip("Keep using the phone screen after you unplug the cable, "
+                                 "until the phone restarts")
+        self.wifi_btn.clicked.connect(self.screen.switch_to_wifi)
+        self.usb_btn = QPushButton("Back to USB only")
+        self.usb_btn.setToolTip("The phone stops accepting connections over Wi-Fi")
+        self.usb_btn.clicked.connect(self.screen.stop_wifi)
         buttons.addWidget(self.open_btn)
         buttons.addWidget(self.close_btn)
+        buttons.addWidget(self.wifi_btn)
+        buttons.addWidget(self.usb_btn)
         buttons.addStretch(1)
         self.summary.body.addLayout(buttons)
         col.addWidget(self.summary)
@@ -83,6 +92,10 @@ class PhoneScreenPage(QWidget):
         for t in ("Nothing is installed on the phone. scrcpy copies a small helper while the "
                   "screen is showing and removes it when you close it.",
                   "Sound stays on the phone. Calls still come through OmniHook as usual.",
+                  "Switch to Wi-Fi lets you unplug the cable and keep going. It lasts until the "
+                  "phone restarts; then plug in once and switch again. While it's on, the phone "
+                  "accepts connections on this Wi-Fi network from computers you've allowed. "
+                  "Back to USB only turns it off.",
                   "Use it with your mouse and keyboard. Right-click is Back. Alt+O turns the "
                   "phone's own screen off while you work.",
                   "USB debugging lets a computer you've allowed control the phone. Only allow "
@@ -111,14 +124,21 @@ class PhoneScreenPage(QWidget):
         st = self.screen.status
         steps = st.steps
         name = st.model or "your phone"
-        if st.state == ps.OPEN:
-            self.headline.setText(f"Showing {name}'s screen")
+        how = " over Wi-Fi" if st.wifi else ""
+        if st.busy:
+            self.headline.setText(st.busy)
+            self.subline.setText("")
+        elif st.state == ps.OPEN:
+            self.headline.setText(f"Showing {name}'s screen{how}")
             self.subline.setText("It's in its own window. Close that window, or Close it here, "
                                  "to stop.")
         elif st.state == ps.READY:
-            self.headline.setText(f"Ready: {name}")
-            self.subline.setText(st.error or "Show the phone's screen in a window and use it "
-                                 "with your mouse and keyboard.")
+            self.headline.setText(f"Ready: {name}{how}")
+            default = ("Connected over Wi-Fi until the phone restarts. No cable needed."
+                       if st.wifi else
+                       "Show the phone's screen in a window and use it with your mouse and "
+                       "keyboard. Switch to Wi-Fi to keep going without the cable.")
+            self.subline.setText(st.error or st.message or default)
         elif st.state == ps.CHECKING:
             self.headline.setText("Checking…")
             self.subline.setText("")
@@ -129,8 +149,12 @@ class PhoneScreenPage(QWidget):
                                  "USB cable. Work through the steps below, top to bottom.")
         # Only offered once every step is green (a disabled primary button
         # still looks clickable).
-        self.open_btn.setVisible(st.state == ps.READY)
+        idle = not st.busy
+        self.open_btn.setVisible(st.state == ps.READY and idle)
         self.close_btn.setVisible(st.state == ps.OPEN)
+        self.wifi_btn.setVisible(st.state in (ps.READY, ps.OPEN) and not st.wifi and idle
+                                 and not self.screen.wifi_address)
+        self.usb_btn.setVisible((bool(self.screen.wifi_address) or st.wifi) and idle)
 
         clear_layout(self._rows)
         self.buttons = {}
@@ -145,7 +169,8 @@ class PhoneScreenPage(QWidget):
             text.setSpacing(2)
             t = title
             if key == "plugged" and ok and st.model:
-                t = f"{st.model} plugged in"
+                t = (f"{st.model} connected over Wi-Fi" if st.wifi
+                     else f"{st.model} plugged in")
             text.addWidget(label(t, "" if ok is not None else "muted"))
             if ok is not True:
                 text.addWidget(label(detail, "caption", wrap=True))
