@@ -35,9 +35,10 @@ class TestUpsertContact:
         assert contacts[0].display_name == "Alice Updated"
 
     def test_upsert_does_not_overwrite_user_photo(self, store):
-        c = Contact(phone_uid="uid1", display_name="Bob", phone_number="050", photo_data=b"user_photo")
-        store.upsert_contact(c)
-        # Re-sync with a different photo
+        c = Contact(phone_uid="uid1", display_name="Bob", phone_number="050", photo_data=b"pbap_1")
+        cid = store.upsert_contact(c)
+        store.set_contact_photo(cid, b"user_photo")          # chosen in HandsFree
+        # Re-sync with a different phone photo: the user's choice still shows
         c2 = Contact(phone_uid="uid1", display_name="Bob", phone_number="050", photo_data=b"pbap_photo")
         store.upsert_contact(c2)
         contact = store.get_all()[0]
@@ -284,3 +285,37 @@ def test_history_includes_calls_from_other_numbers(store):
     store.log_call("outgoing", "+12165550000", "2026-12-18T12:00:00Z")   # someone else
     got = [c.number for c in store.get_call_log_for_contact(cid)]
     assert got == ["+14085550123", "+13305550177"]
+
+
+# ── Pictures follow the phone ─────────────────────────────────────────────────
+
+def _pic(store, photo, keep=False):
+    return store.upsert_contact(Contact(phone_uid="p", display_name="Pat",
+                                        phone_number="+13305550101", photo_data=photo),
+                                keep_photo=keep)
+
+
+def test_phone_picture_updates_on_sync(store):
+    cid = _pic(store, b"old")
+    _pic(store, b"new")                                  # changed on the phone
+    assert store.get_contact_by_id(cid).photo_data == b"new"
+    _pic(store, None)                                    # removed on the phone
+    assert store.get_contact_by_id(cid).photo_data is None
+
+
+def test_own_picture_wins_and_can_be_undone(store):
+    cid = _pic(store, b"phone1")
+    store.set_contact_photo(cid, b"mine")
+    _pic(store, b"phone2")
+    c = store.get_contact_by_id(cid)
+    assert c.photo_data == b"mine" and c.own_photo
+    store.set_contact_photo(cid, None)                   # "Use phone's photo"
+    c = store.get_contact_by_id(cid)
+    assert c.photo_data == b"phone2" and not c.own_photo
+
+
+def test_sync_without_any_pictures_keeps_saved_ones(store):
+    cid = _pic(store, b"phone1")
+    assert store.has_phone_photos()
+    _pic(store, None, keep=True)
+    assert store.get_contact_by_id(cid).photo_data == b"phone1"

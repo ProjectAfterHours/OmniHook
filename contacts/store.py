@@ -112,6 +112,10 @@ class ContactStore:
                 self._conn.execute("ALTER TABLE contacts ADD COLUMN photo_data BLOB")
             if "is_favorite" not in cols:
                 self._conn.execute("ALTER TABLE contacts ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0")
+            # photo_data is the phone's picture (refreshed on every sync);
+            # user_photo is one chosen in HandsFree, shown instead of it.
+            if "user_photo" not in cols:
+                self._conn.execute("ALTER TABLE contacts ADD COLUMN user_photo BLOB")
             log_cols = [r[1] for r in self._conn.execute("PRAGMA table_info(call_log)").fetchall()]
             if "source_uid" not in log_cols:
                 self._conn.execute("ALTER TABLE call_log ADD COLUMN source_uid TEXT")
@@ -137,6 +141,11 @@ class ContactStore:
                     "INSERT INTO contact_numbers (contact_id, number_normalized, position) "
                     "VALUES (?, ?, ?)", (contact_id, norm, len(seen) - 1))
 
+    def has_phone_photos(self) -> bool:
+        with self._lock:
+            return bool(self._conn.execute(
+                "SELECT 1 FROM contacts WHERE photo_data IS NOT NULL LIMIT 1").fetchone())
+
     def numbers_for(self, contact_id: int) -> list[str]:
         """Normalized numbers of a contact, first-listed first."""
         with self._lock:
@@ -146,9 +155,10 @@ class ContactStore:
 
     # ── Contacts ──────────────────────────────────────────────────────────────
 
-    def upsert_contact(self, contact: Contact) -> int:
-        """Insert or update a contact. Preserves custom_name and user-uploaded
-        photo_data on update; PBAP photo only fills photo_data when it is NULL."""
+    def upsert_contact(self, contact: Contact, keep_photo: bool = False) -> int:
+        """Insert or update a contact. Preserves custom_name and a picture you
+        chose (user_photo); the phone's picture (photo_data) follows the phone,
+        unless keep_photo (a sync that brought no pictures at all)."""
         normalized = Contact.normalize_number(contact.phone_number)
         with self._lock, self._conn:
             cur = self._conn.execute(
@@ -164,8 +174,8 @@ class ContactStore:
                     last_synced             = excluded.last_synced,
                     raw_vcard               = excluded.raw_vcard,
                     photo_data              = CASE
-                        WHEN photo_data IS NULL THEN excluded.photo_data
-                        ELSE photo_data
+                        WHEN ? THEN COALESCE(photo_data, excluded.photo_data)
+                        ELSE excluded.photo_data
                     END
                 """,
                 (
@@ -176,6 +186,7 @@ class ContactStore:
                     contact.last_synced,
                     contact.raw_vcard,
                     contact.photo_data,
+                    1 if keep_photo else 0,
                 ),
             )
             cid = self._get_id_by_uid(contact.phone_uid)
@@ -296,10 +307,11 @@ class ContactStore:
         with self._lock:
             return self._conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
 
-    def set_contact_photo(self, contact_id: int, photo_data: bytes) -> None:
+    def set_contact_photo(self, contact_id: int, photo_data: Optional[bytes]) -> None:
+        """A picture chosen in HandsFree (None: go back to the phone's)."""
         with self._lock, self._conn:
             self._conn.execute(
-                "UPDATE contacts SET photo_data = ? WHERE id = ?",
+                "UPDATE contacts SET user_photo = ? WHERE id = ?",
                 (photo_data, contact_id),
             )
 
@@ -316,7 +328,9 @@ class ContactStore:
             is_favorite=bool(row["is_favorite"]) if "is_favorite" in keys else False,
             last_synced=row["last_synced"],
             raw_vcard=row["raw_vcard"],
-            photo_data=row["photo_data"] if "photo_data" in keys else None,
+            photo_data=((row["user_photo"] if "user_photo" in keys else None)
+                        or (row["photo_data"] if "photo_data" in keys else None)),
+            own_photo=bool("user_photo" in keys and row["user_photo"]),
         )
 
     # ── Call log ──────────────────────────────────────────────────────────────

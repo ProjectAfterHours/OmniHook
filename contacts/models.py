@@ -18,7 +18,8 @@ class Contact:
     is_favorite: bool = False
     last_synced: Optional[str] = None
     raw_vcard: Optional[str] = None
-    photo_data: Optional[bytes] = None  # User-uploaded photo (overrides vCard photo)
+    photo_data: Optional[bytes] = None  # Picture shown: yours if you chose one, else the phone's
+    own_photo: bool = False             # photo_data is one you chose in HandsFree
 
     @property
     def effective_name(self) -> str:

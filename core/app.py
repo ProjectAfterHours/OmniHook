@@ -1404,9 +1404,16 @@ class HandsFreeApp(QObject):
                         logger.warning("PBAP attempt %d/%d failed: %s", attempt, MAX_ATTEMPTS, e)
                         continue
 
+                    # A pull with no pictures at all (while we have some) is more
+                    # likely a phone/obexd hiccup than every picture removed:
+                    # keep the saved ones rather than clearing them.
+                    keep = (not any(c.photo_data for c in contacts)
+                            and self._store.has_phone_photos())
+                    if keep:
+                        logger.warning("PBAP: no contact pictures in this sync; keeping saved ones")
                     count = 0
                     for c in contacts:
-                        self._store.upsert_contact(c)
+                        self._store.upsert_contact(c, keep_photo=keep)
                         count += 1
                     logger.info("PBAP: synced %d contacts", count)
 

@@ -176,6 +176,8 @@ class ContactDetail(QWidget):
         m = QMenu(self)
         m.addAction("Rename…", self._rename)
         m.addAction("Change photo…", self._photo)
+        if self.contact.own_photo:
+            m.addAction("Use phone's photo", lambda: self.ctx.contacts.set_photo(self.contact.id, None))
         if self.contact.custom_name:
             m.addAction("Restore phone's name", lambda: self.ctx.contacts.rename(self.contact.id, None))
         m.addSeparator()
