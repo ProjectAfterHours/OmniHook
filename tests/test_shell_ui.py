@@ -1176,8 +1176,9 @@ def test_messages_links_stay_inside_or_open_outside():
     assert not inside(QUrl("http://messages.google.com/"))
 
 
-def test_messages_emoji_use_the_installed_font():
-    from ui.shell.pages import messages
-    assert 'font-family: "Noto Color Emoji"' in messages.EMOJI_CSS
-    assert 'local("Noto Color Emoji")' in messages.EMOJI_CSS
-    assert "hf-emoji" in messages._EMOJI_JS
+def test_messages_blocks_googles_emoji_font():
+    from ui.shell.pages.messages import blocks
+    assert blocks("https://fonts.gstatic.com/s/notocoloremoji/v32/Yq6P-KqIXTD0t4D9z1ESnKM3-HpFabsE4tq3luCC7p-aXxcn.0.woff2")
+    assert blocks("https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap")
+    assert not blocks("https://fonts.gstatic.com/s/googlesans/v58/4UaGrENHsxJlGDuGo1OIlL3Owp4.woff2")
+    assert not blocks("https://messages.google.com/web/conversations")
