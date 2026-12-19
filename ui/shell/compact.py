@@ -19,7 +19,7 @@ from ui.shell.components.controls import (
 from ui.shell.components.number_entry import NumberEntry
 from ui.shell.keypad import Keypad
 from ui.shell.pages.dialer import DialController
-from ui.shell.widgets import Avatar, IconButton, label
+from ui.shell.widgets import Avatar, IconButton, LabeledSwitch, label
 
 SIZE = (340, 610)          # fits a typed number, one match and the keypad
 MAX_WIDTH = 400          # it's a compact window: never stretches (or reopens) wide
@@ -52,8 +52,9 @@ class CompactWindow(QWidget):
         self.indicator.clicked.connect(lambda: (self.expand_requested.emit(),
                                                 ctx.command("navigate", "device")))
         top.addWidget(self.indicator, 1)
-        self.expand = IconButton("expand", "Open the full window", color_role="text_muted", size=18)
-        self.expand.clicked.connect(self.expand_requested)
+        # "Compact" on; switching it off opens the full window on the Dialer.
+        self.expand = LabeledSwitch("Compact", True, "Switch to the full window")
+        self.expand.toggled.connect(self._go_full)
         top.addWidget(self.expand)
         v.addLayout(top)
 
@@ -165,6 +166,13 @@ class CompactWindow(QWidget):
         self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, on)
         if visible:
             self.show()
+
+    def _go_full(self, on: bool):
+        if not on:
+            self.expand.set_checked_quietly(True)            # on again for next time
+            self.expand_requested.emit()
+            if not self.ctx.state.in_call:
+                self.ctx.command("navigate", "dialer")
 
     def closeEvent(self, e):
         self.save_geometry()

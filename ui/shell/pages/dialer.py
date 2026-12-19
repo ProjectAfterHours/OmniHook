@@ -14,7 +14,7 @@ from ui.shell.components.number_entry import (  # noqa: F401  (re-exported for c
 )
 from ui.shell.context import ShellContext
 from ui.shell.keypad import Keypad
-from ui.shell.widgets import PageHeader, label, page_layout
+from ui.shell.widgets import LabeledSwitch, PageHeader, label, page_layout
 
 WIDE = 720           # page width at which suggestions move beside the keypad
 COLUMN_W = 360
@@ -103,11 +103,22 @@ class DialController:
 
 
 class DialerPage(QWidget):
+    def _go_compact(self, on: bool):
+        if on:
+            self.compact_switch.set_checked_quietly(False)   # off again for next time
+            self.ctx.command("compact")
+
+
     def __init__(self, ctx: ShellContext, parent=None):
         super().__init__(parent)
         self.ctx = ctx
         v = page_layout(self)
-        v.addWidget(PageHeader("Dialer"))
+        head = PageHeader("Dialer")
+        # Far right: switch to the small dialer window (and back, from there).
+        self.compact_switch = LabeledSwitch("Compact", False, "Switch to the compact dialer (Ctrl+Shift+M)")
+        self.compact_switch.toggled.connect(self._go_compact)
+        head.row.addWidget(self.compact_switch)
+        v.addWidget(head)
 
         self.body = QHBoxLayout()
         self.body.setSpacing(28)

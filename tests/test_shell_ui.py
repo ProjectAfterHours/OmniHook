@@ -1242,3 +1242,21 @@ def test_tray_open_handsfree_goes_to_the_start_page(shell, qapp):
     w.navigate("messages")
     t._act_show.trigger()
     assert w.stack.currentWidget() is w.pages["messages"]
+
+
+def test_compact_switch_both_ways(shell, qapp):
+    w, *_ = shell
+    w.navigate("dialer")
+    sw = w.pages["dialer"].compact_switch
+    assert not sw.switch.isChecked()
+    sw.switch.click()                                     # full → compact
+    qapp.processEvents()
+    assert w.mode == "compact" and w.compact.isVisible()
+    assert not sw.switch.isChecked()                      # reset for next time
+    back = w.compact.expand
+    assert back.switch.isChecked()
+    back.switch.click()                                   # compact → full, on the Dialer
+    QTest.qWait(150)
+    assert w.mode == "full" and not w.compact.isVisible()
+    assert w.stack.currentWidget() is w.pages["dialer"]
+    assert back.switch.isChecked()

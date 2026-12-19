@@ -386,3 +386,31 @@ class Switch(QPushButton):
         x = 23 if on else 3
         p.drawEllipse(QRectF(x, 3, 20, 20))
         p.end()
+
+
+class LabeledSwitch(QWidget):
+    """A caption and a Switch, clicking either toggles (e.g. "Compact  ◯")."""
+    toggled = pyqtSignal(bool)
+
+    def __init__(self, text: str, checked: bool = False, tip: str = "", parent=None):
+        super().__init__(parent)
+        h = QHBoxLayout(self)
+        h.setContentsMargins(0, 0, 0, 0)
+        h.setSpacing(8)
+        self.caption = label(text, "caption")
+        self.switch = Switch()
+        self.switch.setChecked(checked)
+        self.switch.setAccessibleName(text)
+        if tip:
+            self.setToolTip(tip)
+            self.switch.setToolTip(tip)
+        h.addWidget(self.caption)
+        h.addWidget(self.switch)
+        self.caption.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.caption.mousePressEvent = lambda _e: self.switch.click()
+        self.switch.toggled.connect(self.toggled)
+
+    def set_checked_quietly(self, on: bool):
+        self.switch.blockSignals(True)
+        self.switch.setChecked(on)
+        self.switch.blockSignals(False)
