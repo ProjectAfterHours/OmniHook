@@ -15,3 +15,19 @@ def _no_messages_web(monkeypatch):
     from ui.shell.pages import messages
     monkeypatch.setattr(messages, "enabled", lambda: False)
     monkeypatch.setattr(messages, "save_pref", lambda *a, **k: None)
+
+
+@pytest.fixture(autouse=True)
+def _private_config(tmp_path, monkeypatch):
+    """Tests never read or write the real settings folder (~/.config/omnihook):
+    config.toml, prefs.json, known_devices.json and the contacts database all
+    point into this test's own temporary folder."""
+    import core.config as cfg
+    d = tmp_path / "omnihook-config"
+    monkeypatch.setattr(cfg, "CONFIG_DIR", d)
+    monkeypatch.setattr(cfg, "CONFIG_FILE", d / "config.toml")
+    monkeypatch.setattr(cfg, "DB_FILE", d / "contacts.db")
+    monkeypatch.setattr(cfg, "LOG_FILE", d / "omnihook.log")
+    monkeypatch.setattr(cfg, "_PREFS_FILE", d / "prefs.json")
+    from ui.shell.pages import messages
+    monkeypatch.setattr(messages, "PROFILE_DIR", d / "messages")
