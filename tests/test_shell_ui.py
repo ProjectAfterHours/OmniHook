@@ -1174,3 +1174,10 @@ def test_messages_links_stay_inside_or_open_outside():
     assert inside(QUrl("https://accounts.google.com/v3/signin/identifier"))
     assert not inside(QUrl("https://www.amazon.com/track"))
     assert not inside(QUrl("http://messages.google.com/"))
+
+
+def test_messages_emoji_use_the_installed_font():
+    from ui.shell.pages import messages
+    assert 'font-family: "Noto Color Emoji"' in messages.EMOJI_CSS
+    assert 'local("Noto Color Emoji")' in messages.EMOJI_CSS
+    assert "hf-emoji" in messages._EMOJI_JS

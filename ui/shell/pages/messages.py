@@ -72,6 +72,22 @@ _HEADER_JS = r"""
 """
 
 
+# Google's page downloads its own "Noto Color Emoji", in a newer color format
+# that Qt's Chromium draws as nothing (empty reaction bar, blank emoji). Point
+# the name back at the emoji font installed on the computer.
+EMOJI_CSS = ('@font-face { font-family: "Noto Color Emoji"; '
+             'src: local("Noto Color Emoji"), local("NotoColorEmoji"); }')
+_EMOJI_JS = """
+(function () {
+  if (document.getElementById('hf-emoji')) return;
+  var st = document.createElement('style');
+  st.id = 'hf-emoji';
+  st.textContent = %s;
+  (document.head || document.documentElement).appendChild(st);
+})();
+""" % repr(EMOJI_CSS)
+
+
 if HAVE_WEB:
     class _Page(QWebEnginePage):
         """Keeps Google's page in; links to anything else open in the browser."""
@@ -176,6 +192,14 @@ class MessagesPage(QWidget):
             QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.profile.setNotificationPresenter(self._present)
         self.page = _Page(self.profile, self)
+        from PyQt6.QtWebEngineCore import QWebEngineScript
+        fix = QWebEngineScript()
+        fix.setName("handsfree-emoji")
+        fix.setSourceCode(_EMOJI_JS)
+        fix.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+        fix.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+        fix.setRunsOnSubFrames(False)
+        self.page.scripts().insert(fix)
         self.page.permissionRequested.connect(self._permission)
         self.page.titleChanged.connect(self._on_title)
         self.page.urlChanged.connect(lambda _u: self._peer_timer.start())
