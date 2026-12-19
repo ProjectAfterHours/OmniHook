@@ -68,7 +68,7 @@ class ShellTray(TrayIcon):
     def bind_state(self, state):
         self._state = state
         state.changed.connect(lambda name: name in ("call", "connection", "missed_calls",
-                                                    "unread_messages",
+                                                    "unread_messages", "messages_on",
                                                     "device_name", "phone", "last_dialled",
                                                     "devices", "muted", "calls", "call_ops",
                                                     "pending_op")
@@ -80,6 +80,8 @@ class ShellTray(TrayIcon):
         self._win = window
         self._act_compact.triggered.connect(lambda: window.command("compact"))
         self._act_voice.triggered.connect(window.voice_dial_from_tray)
+        self._act_messages.triggered.connect(lambda: (window.show_full(),
+                                                      window.navigate("messages")))
         from core.intelligence import registry
         registry.changed.connect(self._update_menu_state)
         self._act_redial.triggered.connect(lambda: window.command("redial"))
@@ -112,6 +114,9 @@ class ShellTray(TrayIcon):
         self._act_voice = menu.addAction("Dial by voice")
         self._act_voice.setToolTip("Say a name or number; you confirm before it calls")
         self._act_voice.setVisible(False)
+        self._act_messages = menu.addAction("Open Messages")
+        self._act_messages.setToolTip("Google Messages in HandsFree")
+        self._act_messages.setVisible(False)          # only once Messages is set up
         menu.addSeparator()
         # calls
         self._act_answer = menu.addAction("Answer")
@@ -173,6 +178,8 @@ class ShellTray(TrayIcon):
         if unread:
             tip = f"{tip}. {unread} unread message{'s' if unread != 1 else ''}"
         self._tray.setToolTip(f"HandsFree — {tip}")
+        self._act_messages.setVisible(bool(getattr(st, "messages_on", False)))
+        self._act_messages.setText(f"Open Messages ({unread} unread)" if unread else "Open Messages")
         ringing = st.call.phase == CallPhase.INCOMING
         active = st.in_call and not ringing
         who = st.call.name or st.call.number

@@ -1194,3 +1194,21 @@ def test_messages_blocks_googles_emoji_font():
     assert blocks("https://fonts.googleapis.com/css2?family=Noto+Color+Emoji&display=swap")
     assert not blocks("https://fonts.gstatic.com/s/googlesans/v58/4UaGrENHsxJlGDuGo1OIlL3Owp4.woff2")
     assert not blocks("https://messages.google.com/web/conversations")
+
+
+def test_tray_open_messages_only_when_set_up(shell, qapp):
+    from ui.shell.tray import ShellTray
+    w, st, *_ = shell
+    t = ShellTray()
+    t.bind_state(st)
+    t.bind_shell(w)
+    assert not st.messages_on and not t._act_messages.isVisible()   # not set up: hidden
+    st.set("messages_on", True)
+    assert t._act_messages.isVisible() and t._act_messages.text() == "Open Messages"
+    st.set("unread_messages", 2)
+    assert t._act_messages.text() == "Open Messages (2 unread)"
+    w.navigate("recents")
+    t._act_messages.trigger()
+    assert w.stack.currentWidget() is w.pages["messages"]
+    st.set("messages_on", False)                                    # turned off
+    assert not t._act_messages.isVisible()

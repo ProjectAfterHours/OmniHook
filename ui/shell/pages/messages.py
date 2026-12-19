@@ -175,6 +175,7 @@ class MessagesPage(QWidget):
         self.body.addWidget(self.intro)
         self._peer_timer = QTimer(self, singleShot=True, interval=700)
         self._peer_timer.timeout.connect(self._read_peer)
+        ctx.state.set("messages_on", HAVE_WEB and enabled())
         if HAVE_WEB and enabled():
             # Loads in the background for notifications, but only once the phone
             # has connected: loading it during the handshake can drop the phone.
@@ -215,6 +216,7 @@ class MessagesPage(QWidget):
         if self.view is not None or not HAVE_WEB:
             return
         save_pref("messages_enabled", True)
+        self.ctx.state.set("messages_on", True)
         PROFILE_DIR.mkdir(parents=True, exist_ok=True)
         self.profile = QWebEngineProfile("handsfree-messages", self)
         self.profile.setPersistentStoragePath(str(PROFILE_DIR / "storage"))
@@ -375,6 +377,7 @@ class MessagesPage(QWidget):
             if r != QMessageBox.StandardButton.Yes:
                 return
         save_pref("messages_enabled", False)
+        self.ctx.state.set("messages_on", False)
         if self.view is not None:
             self.view.setPage(None)
             self.body.removeWidget(self.view)
