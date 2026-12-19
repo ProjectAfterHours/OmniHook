@@ -22,6 +22,7 @@ from ui.shell.pages.dialer import DialController
 from ui.shell.widgets import Avatar, IconButton, label
 
 SIZE = (340, 560)
+MAX_WIDTH = 400          # it's a compact window: never stretches (or reopens) wide
 
 
 def keep_above_supported() -> bool:
@@ -39,6 +40,7 @@ class CompactWindow(QWidget):
         self.setObjectName("Shell")
         self.setWindowTitle("HandsFree")
         self.setMinimumSize(300, 480)
+        self.setMaximumWidth(MAX_WIDTH)
         v = QVBoxLayout(self)
         v.setContentsMargins(16, 12, 16, 16)
         v.setSpacing(10)
@@ -146,6 +148,8 @@ class CompactWindow(QWidget):
         geo = QSettings("HandsFree", "HandsFree").value("compact/geometry")
         if isinstance(geo, QByteArray) and not geo.isEmpty():
             self.restoreGeometry(geo)
+            if self.width() >= MAX_WIDTH:         # saved wide, before there was a limit
+                self.resize(SIZE[0], self.height())
         else:
             self.resize(*SIZE)
 

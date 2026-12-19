@@ -942,3 +942,18 @@ def test_tray_dial_by_voice(shell, qapp):
         w.show_full()
     finally:
         registry.set_voice_provider(None)
+
+
+def test_compact_window_stays_narrow(shell, qapp):
+    from PyQt6.QtCore import QSettings
+    from ui.shell.compact import MAX_WIDTH, SIZE
+    w, *_ = shell
+    c = w.compact
+    c.resize(900, 700)
+    assert c.width() <= MAX_WIDTH                  # can't be stretched wide
+    c.setMaximumWidth(16777215)                    # pretend a wide size was saved earlier
+    c.resize(884, 755)
+    QSettings("HandsFree", "HandsFree").setValue("compact/geometry", c.saveGeometry())
+    c.setMaximumWidth(MAX_WIDTH)
+    c._restore()
+    assert c.width() == SIZE[0]
