@@ -155,7 +155,7 @@ Depends: $DEPENDS
 Recommends: apparmor
 Section: comm
 Priority: optional
-Homepage: https://github.com/PavelTarlev1/handsfree-linux
+Homepage: https://github.com/ProjectAfterHours/OmniHook
 Description: Phone calls and texts from your Android phone on the desktop
  OmniHook connects to your phone over Bluetooth like a car kit: make and
  answer calls with the computer's speakers and microphone (HD voice when the

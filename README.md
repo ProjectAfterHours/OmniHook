@@ -72,13 +72,13 @@ compiled.
 ### From a release (.deb)
 
 Download `omnihook_<version>_amd64.deb` and its `.sha256` from the
-Releases page. Each one is built by GitHub Actions from the tagged source
+[Releases page](https://github.com/ProjectAfterHours/OmniHook/releases). Each one is built by GitHub Actions from the tagged source
 ([workflow](.github/workflows/release.yml)), not on anyone's computer. Before
 installing you can check it:
 
 ```bash
 sha256sum -c omnihook_*.deb.sha256
-gh attestation verify omnihook_*.deb --repo <owner>/<repo>
+gh attestation verify omnihook_*.deb --repo ProjectAfterHours/OmniHook
 dpkg-deb --contents omnihook_*.deb
 ```
 
@@ -97,7 +97,7 @@ the same file).
 ### From source
 
 ```bash
-git clone <this repository>
+git clone https://github.com/ProjectAfterHours/OmniHook.git
 cd <its folder>
 less scripts/install.sh      # read it first
 bash scripts/install.sh

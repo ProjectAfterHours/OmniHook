@@ -3,7 +3,7 @@
 # attestation, so anyone can check the download came from this repository's
 # code at that tag:
 #   sha256sum -c omnihook_<version>_amd64.deb.sha256
-#   gh attestation verify omnihook_<version>_amd64.deb --repo <owner>/<repo>
+#   gh attestation verify omnihook_<version>_amd64.deb --repo ProjectAfterHours/OmniHook
 name: Release
 
 on:
