@@ -589,3 +589,36 @@ def test_launcher_keeps_ui_choice(monkeypatch):
     assert desktop.exec_command("--minimised").endswith("--ui next --minimised")
     monkeypatch.delenv("HANDSFREE_UI")
     assert desktop.exec_command().endswith("main.py")
+
+
+class TestHandshakeDrop:
+    """The phone hangs up mid-handshake (before the connection is set up)."""
+
+    def test_shows_disconnected_and_retries_with_backoff(self, app):
+        from core.state import Connection
+        app._current_device_path = None
+        app._state.set("connection", Connection.CONNECTING)
+        delays = []
+        app._schedule_reconnect = lambda path, delay=3.0: delays.append(delay)
+        for _ in range(4):
+            app._on_disconnected(DEV)
+        assert app._state.connection == Connection.DISCONNECTED   # not stuck on Connecting
+        assert delays == [3.0, 6.0, 12.0]                         # then gives up
+        app._window.on_disconnected.assert_called()
+
+    def test_success_resets_the_count(self, app):
+        app._current_device_path = None
+        delays = []
+        app._schedule_reconnect = lambda path, delay=3.0: delays.append(delay)
+        app._on_disconnected(DEV)
+        app._handshake_retries.pop(DEV, None)                       # as _on_connected does
+        app._on_disconnected(DEV)
+        assert delays == [3.0, 3.0]
+
+    def test_manual_disconnect_no_retry(self, app):
+        app._current_device_path = None
+        app._manual_disconnect = True
+        delays = []
+        app._schedule_reconnect = lambda path, delay=3.0: delays.append(delay)
+        app._on_disconnected(DEV)
+        assert delays == []

@@ -79,6 +79,7 @@ class HandsFreeApp(QObject):
         self._last_dialled: str = ""
         self._indicators: dict[str, dict[str, int]] = {}
         self._reconnect_once: str = ""
+        self._handshake_retries: dict[str, int] = {}   # drops before setup finished
         self._popup = None
         self._call_log_id: Optional[int] = None
         self._reconnect_timer: Optional[threading.Timer] = None
@@ -400,6 +401,7 @@ class HandsFreeApp(QObject):
     @pyqtSlot(str, str)
     def _on_connected(self, device_path: str, device_name: str):
         self._manual_disconnect = False
+        self.__dict__.setdefault("_handshake_retries", {}).pop(device_path, None)
         self._current_device_path = device_path
         self._current_device_name = device_name
         from core.state import Connection, PhoneStatus
@@ -447,13 +449,38 @@ class HandsFreeApp(QObject):
             else:
                 logger.info("Disconnected from %s — auto-reconnecting in 3s", name)
                 self._schedule_reconnect(device_path)
+        elif not self._current_device_path and not self._manual_disconnect:
+            self._handshake_dropped(device_path)
 
-    def _schedule_reconnect(self, device_path: str):
+    HANDSHAKE_RETRIES = 3
+
+    def _handshake_dropped(self, device_path: str):
+        """The phone hung up before the connection finished setting up (it
+        stopped answering mid-handshake). The window would otherwise stay on
+        "Connecting…" with nothing trying again: show it as disconnected and
+        retry a few times, waiting longer each time."""
+        from core.state import Connection
+        self._state.set("connection", Connection.DISCONNECTED)
+        self._window.on_disconnected()
+        retries = self.__dict__.setdefault("_handshake_retries", {})
+        n = retries.get(device_path, 0) + 1
+        retries[device_path] = n
+        if n > self.HANDSHAKE_RETRIES:
+            logger.warning("The phone keeps dropping while connecting — gave up after %d tries; "
+                           "use Connect to try again", self.HANDSHAKE_RETRIES)
+            retries.pop(device_path, None)
+            return
+        delay = 3.0 * 2 ** (n - 1)                  # 3 s, 6 s, 12 s
+        logger.info("The phone dropped while connecting — trying again in %.0f s (%d of %d)",
+                    delay, n, self.HANDSHAKE_RETRIES)
+        self._schedule_reconnect(device_path, delay)
+
+    def _schedule_reconnect(self, device_path: str, delay: float = 3.0):
         """Auto-reconnect after a short delay (handles iOS idle drops)."""
         if self._reconnect_timer:
             self._reconnect_timer.cancel()
         self._reconnect_timer = threading.Timer(
-            3.0, self._reconnect_device, args=(device_path,)
+            delay, self._reconnect_device, args=(device_path,)
         )
         self._reconnect_timer.daemon = True
         self._reconnect_timer.start()
