@@ -513,9 +513,16 @@ class HandsFreeApp(QObject):
         )
         self._popup.answered.connect(self._on_answer)
         self._popup.rejected.connect(self._on_reject)
+        # GNOME Do Not Disturb: no ringtone, no pop-up; the call still shows
+        # in HandsFree, the tray and the notification list.
+        from core.services.dnd import do_not_disturb
+        quiet = do_not_disturb()
+        if quiet:
+            logger.info("Do Not Disturb is on: incoming call shown quietly (no ringtone)")
+        self._popup.quiet = quiet
         self._popup.show()
 
-        if not self._tray.is_muted():
+        if not quiet and not self._tray.is_muted():
             self._ringer.start(self._ringer.INCOMING)
         self._tray.set_in_call(number)
 

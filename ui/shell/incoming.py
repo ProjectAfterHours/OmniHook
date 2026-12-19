@@ -34,6 +34,7 @@ class IncomingCallWindow(QObject):
         self.name = ""                 # caller name sent by the phone, if no local contact
         self._nid = 0
         self._done = False
+        self.quiet = False             # Do Not Disturb: no pop-up window or banner
         self._timeout = QTimer(self, singleShot=True, interval=max(5, timeout_seconds) * 1000)
         self._timeout.timeout.connect(self._expire)
         host = _host[0]
@@ -53,7 +54,7 @@ class IncomingCallWindow(QObject):
     def show(self):
         host = _host[0]
         if host:
-            host.present_call()
+            host.present_call(quiet=self.quiet)
         if self._notifier and self._notifier.available:
             self._post()
         self._timeout.start()
@@ -69,7 +70,9 @@ class IncomingCallWindow(QObject):
         self._nid = self._notifier.notify(
             f"Incoming call — {self._caller()}", body,
             actions=[("decline", "Decline"), ("answer", "Answer")],
-            urgency=2, resident=True, replaces=self._nid, category="call.incoming")
+            # Critical shows even in Do Not Disturb; normal goes quietly to the list.
+            urgency=1 if self.quiet else 2, resident=True, replaces=self._nid,
+            category="call.incoming")
 
     def update_caller(self, name: str = ""):
         """Caller details arrived later (repeat RING / caller ID): update the

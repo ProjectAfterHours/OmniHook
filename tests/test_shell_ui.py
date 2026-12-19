@@ -282,6 +282,21 @@ def test_incoming_notification_actions(shell, qapp):
     assert w.notifier.closed_ids
 
 
+def test_incoming_quiet_in_do_not_disturb(shell, qapp):
+    from ui.shell.incoming import IncomingCallWindow
+    w, st, store, rec = shell
+    connect(st)
+    w.hide()
+    w.compact.hide()
+    pop = IncomingCallWindow(number="+12165550123", contact=None, timeout_seconds=30)
+    pop.quiet = True
+    pop.show()
+    assert not w.isVisible() and not w.compact.isVisible()   # no window pops up
+    summary, body, actions, kw = w.notifier.sent[-1]
+    assert kw.get("urgency") == 1 and ("answer", "Answer") in actions   # still answerable
+    pop.close()
+
+
 def test_call_end_returns_to_previous_page(shell, qapp):
     w, st, *_ = shell
     w.navigate("favorites")

@@ -29,6 +29,13 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv[:1])
 
 
+@pytest.fixture(autouse=True)
+def _dnd_off(monkeypatch):
+    """Tests ring as if Do Not Disturb is off, whatever this desktop says."""
+    from core.services import dnd
+    monkeypatch.setattr(dnd, "do_not_disturb", lambda: False)
+
+
 class _Popup(QObject):
     """Stand-in for ui.call_popup.IncomingCallPopup."""
     from PyQt6.QtCore import pyqtSignal
@@ -565,6 +572,21 @@ class TestRepeatedRing:
         app._on_ring("+12165550123")
         assert len(_Popup.instances) == 2
         assert app._ringer.start.call_count == 2
+
+    def test_do_not_disturb_rings_quietly(self, app, monkeypatch):
+        from core.services import dnd
+        monkeypatch.setattr(dnd, "do_not_disturb", lambda: True)
+        app._on_ring("+13305550101")
+        app._ringer.start.assert_not_called()
+        assert len(_Popup.instances) == 1 and _Popup.instances[0].quiet is True
+        assert app._state.call.number == "+13305550101"      # the call is still shown
+
+    def test_rings_when_do_not_disturb_is_off(self, app, monkeypatch):
+        from core.services import dnd
+        monkeypatch.setattr(dnd, "do_not_disturb", lambda: False)
+        app._on_ring("+13305550101")
+        app._ringer.start.assert_called_once()
+        assert _Popup.instances[0].quiet is False
 
 
 def test_launcher_keeps_ui_choice(monkeypatch):

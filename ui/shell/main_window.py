@@ -356,9 +356,15 @@ class ShellWindow(QWidget):
         if focus:
             self.call_view.setFocus()
 
-    def present_call(self, force: bool = False):
-        """Bring the call screen up (window shown if it was hidden)."""
+    def present_call(self, force: bool = False, quiet: bool = False):
+        """Bring the call screen up (window shown if it was hidden).
+        quiet (Do Not Disturb): switch an open window to the call screen,
+        but don't open or raise one."""
         self._end_timer.stop()
+        if quiet and not force:
+            if self.isVisible() or self.compact.isVisible():
+                self._show_call()
+            return
         if self.mode == "compact":
             if not self.compact.isVisible():
                 self.compact.show()
