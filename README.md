@@ -41,7 +41,7 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 ### Dialing
 - **Dial by name:** type part of a name, a company or a few digits and pick
   from suggestions ranked by your favorites and call history.
-- **Dial by voice** (Ctrl+Shift+V), offline: "call Bob Chen on mobile",
+- **Dial by voice** (Ctrl+Shift+V), offline, in English (US): "call Bob Chen on mobile",
   "dial five five five one two one two". The speech model runs on your
   computer; nothing is sent anywhere. If more than one contact matches, you
   choose; voice never dials on its own.
