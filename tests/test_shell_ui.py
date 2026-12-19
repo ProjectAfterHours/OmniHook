@@ -1291,3 +1291,43 @@ def test_bring_forward_leaves_a_window_that_just_opened(shell, qapp, monkeypatch
     w.show_and_raise()
     QTest.qWait(150)
     assert events == [] and w.isVisible()
+
+
+def _setup_problem():
+    from core.services import setup_check as sc
+    return sc.SetupReport(sc.evaluate(sc.Facts(
+        adapters=[{"powered": True}], phones=[{"name": "Pixel", "path": "/p"}],
+        registration=sc.REG_CONFLICT)), checked=True)
+
+
+def test_setup_problem_opens_set_up_page_once(shell, qapp):
+    w, st, _, _ = shell
+    w.navigate("contacts")
+    st.set("setup", _setup_problem())
+    assert w.stack.currentWidget() is w.pages["setup"]
+    w.navigate("contacts")
+    from core.services import setup_check as sc
+    st.set("setup", sc.SetupReport(st.setup.checks, True, message="again"))
+    assert w.stack.currentWidget() is w.pages["contacts"]     # only the first time
+
+
+def test_setup_problem_while_hidden_notifies_and_opens(shell, qapp):
+    w, st, _, _ = shell
+    w.hide()
+    st.set("setup", _setup_problem())
+    summary, body, actions, _ = w.notifier.sent[-1]
+    assert summary == "OmniHook needs setting up" and "phone-call role" in body
+    w._on_notification_action(w._setup_nid, "default")
+    assert w.stack.currentWidget() is w.pages["setup"]
+
+
+def test_setup_action_command_and_fix_button_on_phone_card(shell, qapp):
+    w, st, _, _ = shell
+    got = []
+    w.setup_action_requested.connect(got.append)
+    w.command("setup_action", "fix_calls")
+    assert got == ["fix_calls"]
+    st.set("setup", _setup_problem())
+    w.navigate("contacts")
+    w._connect_preferred()
+    assert w.stack.currentWidget() is w.pages["setup"]

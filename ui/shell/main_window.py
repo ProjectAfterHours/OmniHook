@@ -36,6 +36,7 @@ from ui.shell.pages.favorites import FavoritesPage
 from ui.shell.pages.messages import MessagesPage
 from ui.shell.pages.recents import RecentsPage
 from ui.shell.pages.settings import SettingsPage
+from ui.shell.pages.setup import SetupPage
 from ui.shell.sidebar import NAV, NAV_BOTTOM, Sidebar
 from ui.shell.widgets import retheme_tree, set_palette
 
@@ -53,6 +54,7 @@ class ShellWindow(QWidget):
     disconnect_requested = pyqtSignal()
     bt_power_on_requested = pyqtSignal()
     bt_power_off_requested = pyqtSignal()
+    setup_action_requested = pyqtSignal(str)   # set-up check: fix_calls | power_on | …
     audio_output_changed = pyqtSignal(str)
     audio_input_changed = pyqtSignal(str)
     volume_changed = pyqtSignal(int)
@@ -146,6 +148,7 @@ class ShellWindow(QWidget):
             "settings": SettingsPage(self.ctx),
             "diagnostics": DiagnosticsPage(self.ctx, self.log_handler),
             "device": DevicePage(self.ctx),
+            "setup": SetupPage(self.ctx),
         }
         for p in self.pages.values():
             self.stack.addWidget(p)
@@ -158,6 +161,8 @@ class ShellWindow(QWidget):
         self.compact.closed.connect(self._on_compact_closed)
         self.mode = "full"                 # full | compact (which window is in use)
         self._mode_before_call = None
+        self._setup_announced = False
+        self._setup_nid = 0
         self._end_timer = QTimer(self, singleShot=True, interval=1500)
         self._end_timer.timeout.connect(self._after_call)
 
@@ -242,6 +247,8 @@ class ShellWindow(QWidget):
             self.send_extension_requested.emit()
         elif name == "reconnect":
             self.reconnect_requested.emit()
+        elif name == "setup_action":
+            self.setup_action_requested.emit(args[0])
         elif name == "redial":
             number = self.redial_number()
             if number:
@@ -337,6 +344,9 @@ class ShellWindow(QWidget):
             self.show_full()
 
     def _connect_preferred(self):
+        if self.state.setup.problems:
+            self.command("navigate", "setup")
+            return
         devs = self.state.devices
         if not devs:
             self.navigate("settings")
@@ -431,6 +441,25 @@ class ShellWindow(QWidget):
             self._update_call_notification()
         elif name == "missed_calls" and st.missed_calls:
             self._notify_missed()
+        elif name == "setup":
+            self._on_setup()
+
+    def _on_setup(self):
+        """The first time the check finds a problem: open Set up, or say so."""
+        rep = self.state.setup
+        if not rep.checked or rep.busy or self._setup_announced:
+            return
+        if rep.problems and all(c.key != "calls_role" or c.status != "info" for c in rep.checks):
+            self._setup_announced = True
+            if self.isVisible() or (self.mode == "compact" and self.compact.isVisible()):
+                self.command("navigate", "setup")
+            else:
+                self._setup_nid = self.notifier.notify(
+                    "OmniHook needs setting up",
+                    rep.problems[0].title + ". Open OmniHook to fix it.",
+                    actions=[("default", "Open")])
+        elif rep.ready:
+            self._setup_announced = True
 
     def _who(self) -> str:
         c = self.state.call
@@ -465,6 +494,9 @@ class ShellWindow(QWidget):
                 self.mute_requested.emit(key == "mute")
             elif key == "default":
                 self.present_call(force=True)
+        elif nid and nid == self._setup_nid:
+            self.show_and_raise()
+            self.navigate("setup")
         elif nid == self._missed_nid:
             if key == "callback" and self._missed_number:
                 self.dial_requested.emit(self._missed_number)

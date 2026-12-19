@@ -4,8 +4,9 @@ HFP Hands-Free (HF) profile — registers with BlueZ ProfileManager1.
 BlueZ calls NewConnection() when a phone connects.
 We receive a raw RFCOMM file descriptor and hand it to SLCConnection.
 
-IMPORTANT: WirePlumber may also register an HFP handler.
-If you get org.bluez.Error.AlreadyExists, see docs/wireplumber-setup.md.
+WirePlumber claims the same role on a stock system; BlueZ then refuses ours
+with AlreadyExists. The outcome is reported through on_registration, and the
+set-up check (core/services/setup_check.py) offers the fix.
 """
 from __future__ import annotations
 
@@ -44,6 +45,7 @@ class HfpProfileManager:
         on_bt_powered: Optional[Callable] = None,   # called with True/False
         on_indicator: Optional[Callable] = None,    # (device_path, name, value)
         on_call_event: Optional[Callable] = None,   # (device_path, kind, data)
+        on_registration: Optional[Callable] = None,  # (status, detail): setup_check REG_*
     ):
         self._adapter = adapter
         self._preferred_codec = preferred_codec
@@ -58,6 +60,9 @@ class HfpProfileManager:
         self._on_bt_powered = on_bt_powered
         self._on_call_event = on_call_event
         self._on_indicator = on_indicator
+        self._on_registration = on_registration
+        self.registration = "pending"
+        self.registration_detail = ""
 
         self._connections: dict[str, object] = {}   # device_path → SLCConnection
         self._loop = None
@@ -83,7 +88,11 @@ class HfpProfileManager:
             self._bus = dbus.SystemBus()
             self._loop = GLib.MainLoop()
 
-            self._register_profile()
+            if not self._bus.name_has_owner("org.bluez"):
+                logger.error("Bluetooth service (bluetoothd) isn't running")
+                self._report_registration("no_bluez", "")
+            else:
+                self._register_profile()
             self._watch_adapter_power()
             logger.info("GLib main loop starting")
             self._loop.run()
@@ -131,14 +140,15 @@ class HfpProfileManager:
         import dbus
         import dbus.service
 
-        # Create the D-Bus profile object
-        self._profile_obj = _HfpProfileObject(
-            self._bus,
-            PROFILE_DBUS_PATH,
-            preferred_codec=self._preferred_codec,
-            on_new_connection=self._handle_new_connection,
-            on_request_disconnection=self._handle_disconnection,
-        )
+        # Create the D-Bus profile object (once; registration may be retried)
+        if getattr(self, "_profile_obj", None) is None:
+            self._profile_obj = _HfpProfileObject(
+                self._bus,
+                PROFILE_DBUS_PATH,
+                preferred_codec=self._preferred_codec,
+                on_new_connection=self._handle_new_connection,
+                on_request_disconnection=self._handle_disconnection,
+            )
 
         # Register with BlueZ ProfileManager1
         profile_manager = dbus.Interface(
@@ -163,65 +173,64 @@ class HfpProfileManager:
             )
             self._registered = True
             logger.info("HFP HF profile registered (UUID=%s)", HFP_HF_UUID)
+            self._report_registration("ok", "")
         except Exception as e:
             error_name = getattr(e, "_dbus_error_name", "")
-            if "AlreadyExists" in error_name:
+            if "AlreadyExists" in error_name or "NotPermitted" in error_name:
                 logger.warning(
-                    "HFP profile already registered (WirePlumber conflict?). "
-                    "See docs/wireplumber-setup.md to disable WirePlumber HFP."
-                )
-            elif "NotPermitted" in error_name:
-                logger.error(
-                    "HFP UUID already claimed by another process. "
-                    "Ensure WirePlumber hfp_hf role is disabled: "
-                    "see ~/.config/wireplumber/bluetooth.lua.d/50-bluez-config.lua"
-                )
+                    "HFP hands-free role is taken by another program (usually "
+                    "WirePlumber); the set-up check offers the fix")
+                self._report_registration("conflict", error_name)
             else:
                 logger.error("Failed to register HFP profile: %s", e)
+                self._report_registration("error", str(e))
 
-    def _stop_wireplumber_and_retry(self, profile_manager, options):
-        import subprocess
-        import time
-        import dbus
+    def _report_registration(self, status: str, detail: str):
+        self.registration, self.registration_detail = status, detail
+        if self._on_registration:
+            try:
+                self._on_registration(status, detail)
+            except Exception:
+                logger.exception("on_registration callback failed")
 
-        result = subprocess.run(
-            ["systemctl", "--user", "stop", "wireplumber"],
-            capture_output=True, text=True,
-        )
-        if result.returncode != 0:
-            logger.error(
-                "Failed to stop WirePlumber: %s. "
-                "Run 'systemctl --user stop wireplumber' manually.",
-                result.stderr.strip(),
-            )
+    def reregister(self):
+        """Try to register again (after a set-up fix). Safe from any thread."""
+        if self._registered or self._loop is None:
+            if self._registered:
+                self._report_registration("ok", "")
             return
+        from gi.repository import GLib
 
-        logger.info("WirePlumber stopped. Retrying HFP registration...")
-        time.sleep(1)
+        def _again():
+            if self._bus.name_has_owner("org.bluez"):
+                self._register_profile()
+            else:
+                self._report_registration("no_bluez", "")
+            return False
+        GLib.idle_add(_again)
 
+    def bluez_facts(self) -> dict:
+        """Bluetooth service, adapters and paired phones, for the set-up check."""
+        facts = {"bluez": False, "adapters": [], "phones": []}
+        bus = getattr(self, "_bus", None)
+        if bus is None:
+            return facts
         try:
-            profile_manager.RegisterProfile(
-                dbus.ObjectPath(PROFILE_DBUS_PATH),
-                dbus.String(HFP_HF_UUID),
-                options,
-            )
-            self._registered = True
-            logger.info("HFP HF profile registered after stopping WirePlumber.")
+            import dbus
+            if not bus.name_has_owner("org.bluez"):
+                return facts
+            facts["bluez"] = True
+            manager = dbus.Interface(bus.get_object("org.bluez", "/"),
+                                     "org.freedesktop.DBus.ObjectManager")
+            for path, ifaces in manager.GetManagedObjects().items():
+                a = ifaces.get("org.bluez.Adapter1")
+                if a is not None:
+                    facts["adapters"].append({"path": str(path),
+                                              "powered": bool(a.get("Powered", False))})
         except Exception as e:
-            logger.error(
-                "HFP registration still failed after stopping WirePlumber: %s", e
-            )
-            return
-
-        # Restart WirePlumber so system audio keeps working.
-        # WirePlumber will try to re-register HFP and get AlreadyExists
-        # (our profile already holds the slot), so audio routing resumes
-        # without displacing our HFP handler.
-        subprocess.run(
-            ["systemctl", "--user", "start", "wireplumber"],
-            capture_output=True, text=True,
-        )
-        logger.info("WirePlumber restarted — system audio restored.")
+            logger.debug("Set-up check: BlueZ query failed: %s", e)
+        facts["phones"] = self.get_paired_devices() if facts["bluez"] else []
+        return facts
 
     def stop(self):
         if self._loop:

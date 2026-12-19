@@ -103,7 +103,9 @@ class AppState(QObject):
               "call", "muted", "notifications_muted", "missed_calls", "unread_messages", "messages_on", "sync",
               "audio", "audio_link", "region", "codec", "features", "last_dialled",
               # multi-call (telephony.manager.CallManager is their only writer)
-              "calls", "call_ops", "pending_op", "call_error", "capabilities")
+              "calls", "call_ops", "pending_op", "call_error", "capabilities",
+              # set-up check (core.setup_controller is its only writer)
+              "setup")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -131,6 +133,8 @@ class AppState(QObject):
         self.call_error: str = ""
         from telephony.capabilities import Capabilities
         self.capabilities = Capabilities()
+        from core.services.setup_check import SetupReport
+        self.setup = SetupReport()
 
     def set(self, name: str, value) -> None:
         if name not in self.FIELDS:

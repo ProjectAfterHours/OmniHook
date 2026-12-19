@@ -83,6 +83,10 @@ class DiagnosticsPage(QWidget):
         copy = QPushButton("Copy report")
         copy.setToolTip("Copy these details and recent log lines to the clipboard")
         copy.clicked.connect(self.copy_report)
+        setup = QPushButton("Set-up check")
+        setup.setToolTip("What OmniHook needs on this computer to take calls")
+        setup.clicked.connect(lambda: ctx.command("navigate", "setup"))
+        head.row.addWidget(setup)
         head.row.addWidget(copy)
         outer.addWidget(head)
 

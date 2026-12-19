@@ -109,7 +109,7 @@ class DeviceCard(QFrame):
 
     def _on_state(self, name):
         if name in ("connection", "device_name", "phone", "devices", "codec", "features",
-                    "call", "audio_link"):
+                    "call", "audio_link", "setup"):
             self.refresh()
 
     def refresh(self):
@@ -132,11 +132,17 @@ class DeviceCard(QFrame):
                 text = "On call" + (f" · {quality}" if quality in ("HD voice", "Standard voice") else "")
             elif st.features.hd_voice:
                 text = "Connected · HD capable"
+        needs_setup = (c not in (Connection.CONNECTED, Connection.BT_OFF)
+                       and bool(st.setup.problems))
+        if needs_setup:
+            role, text = "danger", "Set-up needed"
         self.dot.set_role(role)
         self.status.setText(text)
         self.signal.set_level(st.phone.signal if c == Connection.CONNECTED else None)
         self.battery.set_level(st.phone.battery if c == Connection.CONNECTED else None)
-        self.btn.setVisible(c == Connection.DISCONNECTED and bool(st.devices) and not self._compact)
+        self.btn.setText("Fix set-up" if needs_setup else "Connect")
+        self.btn.setVisible((needs_setup or (c == Connection.DISCONNECTED and bool(st.devices)))
+                            and not self._compact)
         bits = [f"{name}: {text}"]
         if c == Connection.CONNECTED and st.phone.battery is not None:
             bits.append(f"Battery about {st.phone.battery_percent}%")

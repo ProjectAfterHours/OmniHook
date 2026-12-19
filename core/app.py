@@ -54,6 +54,7 @@ class _Bridge(QObject):
     sig_bt_powered = pyqtSignal(bool)       # True = adapter on, False = off
     sig_indicator = pyqtSignal(str, str, int)  # device_path, name, value (battchg/signal/…)
     sig_call_event = pyqtSignal(str, str, dict)  # device_path, kind, data (multi-call)
+    sig_registration = pyqtSignal(str, str)  # set-up check: HFP registration (status, detail)
 
 
 class HandsFreeApp(QObject):
@@ -242,6 +243,15 @@ class HandsFreeApp(QObject):
         b.sig_devices_ready.connect(self._window.set_devices)
         b.sig_dial_error.connect(self._on_dial_error)
         b.sig_bt_powered.connect(self._window.on_bt_powered)
+        from core.setup_controller import SetupController
+        self._setup = SetupController(
+            self._state, hfp=lambda: getattr(self, "_hfp", None),
+            power_on=self._on_bt_power_on_requested,
+            on_ready=lambda: None if self._current_device_path else self._on_reconnect_requested(),
+            parent=self)
+        b.sig_registration.connect(self._setup.on_registration)
+        if hasattr(self._window, "setup_action_requested"):
+            self._window.setup_action_requested.connect(self._setup.action)
 
     def _start_bluetooth(self):
         if platform.system() != "Linux":
@@ -271,6 +281,7 @@ class HandsFreeApp(QObject):
                 on_bt_powered=self._cb_bt_powered,
                 on_indicator=self._bridge.sig_indicator.emit,
                 on_call_event=self._bridge.sig_call_event.emit,
+                on_registration=self._bridge.sig_registration.emit,
             )
             self._hfp.start()
             # Delay first refresh so the GLib/D-Bus thread has time to set up _bus

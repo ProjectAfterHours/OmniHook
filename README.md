@@ -151,11 +151,12 @@ The script asks before each step: install the Ubuntu packages (apt), make a
 Python environment in `.venv` with Vosk, and add OmniHook to your app grid.
 `scripts/uninstall.sh` removes the app grid entry and, if you ask, your data.
 
-### Bluetooth set-up
+### First start
 
-Some computers also need WirePlumber told to leave phone calls to OmniHook;
-see [WirePlumber conflict](#wireplumber-conflict) and `scripts/setup.sh`.
-OmniHook uses PipeWire for audio (the default on Ubuntu).
+OmniHook checks this computer when it starts and opens its **Set up** page if
+something needs doing: Bluetooth off, no phone paired, or Ubuntu's audio
+service holding the phone-call role (see below). Each item has its fix next
+to it. You can run the check again any time from Diagnostics › Set-up check.
 
 ---
 
@@ -170,15 +171,16 @@ OmniHook uses PipeWire for audio (the default on Ubuntu).
 
 ---
 
-## WirePlumber conflict
+## The phone-call role
 
-On systems running WirePlumber, it also tries to register the HFP Hands-Free role, causing:
-
-```
-org.bluez.Error.AlreadyExists
-```
-
-Fix: disable WirePlumber's HFP node. See **[docs/wireplumber-setup.md](docs/wireplumber-setup.md)** for step-by-step instructions.
+Out of the box, WirePlumber (Ubuntu's audio service) claims Bluetooth's
+hands-free role itself, so a phone can't connect to OmniHook for calls.
+OmniHook detects this, and **Set up › Fix it** adds one setting to your own
+WirePlumber folder, `~/.config/wireplumber/wireplumber.conf.d/99-omnihook.conf`,
+that leaves that one role to OmniHook, then restarts WirePlumber (sound stops
+for a second). Every other Bluetooth audio role, such as headphones, is
+unchanged. No password is needed. To undo it, delete the file and run
+`systemctl --user restart wireplumber`.
 
 ---
 

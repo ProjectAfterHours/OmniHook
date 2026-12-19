@@ -16,7 +16,8 @@ Requirements (Linux):
     sudo apt install bluez bluez-obexd python3-dbus python3-gi
     pip install PyQt6 vobject psutil 
 
-For WirePlumber HFP conflict, see: docs/wireplumber-setup.md
+If the phone can't connect, OmniHook's set-up check (core/services/setup_check.py)
+finds out why and offers the fix.
 """
 import argparse
 import logging
