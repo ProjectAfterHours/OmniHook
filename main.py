@@ -145,6 +145,10 @@ def main():
     from PyQt6.QtCore import Qt as _Qt
     from PyQt6.QtGui import QGuiApplication as _QGA
     _QGA.setHighDpiScaleFactorRoundingPolicy(_Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    try:                       # Qt's web view (Messages) must load before the app starts
+        from PyQt6 import QtWebEngineWidgets  # noqa: F401
+    except Exception:
+        pass
     qt_app = QApplication(sys.argv)
     qt_app.setApplicationName("HandsFree")
     qt_app.setApplicationDisplayName("HandsFree")

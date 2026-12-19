@@ -1094,3 +1094,83 @@ def test_make_number_default(shell, qapp):
     assert not rows()[0].make_default.isEnabled()        # now the default
     row = next(r for r in _items(page) if r["id"] == cid)
     assert row["number"] == "+14085550123" and "Work" in row["subtitle"]
+
+
+# ── Messages (Google Messages for Web) ───────────────────────────────────────
+
+class _FakeNote(QObject):
+    closed = pyqtSignal()
+
+    def __init__(self, title, message):
+        super().__init__()
+        self._t, self._m, self.shown, self.clicked = title, message, 0, 0
+
+    def title(self):
+        return self._t
+
+    def message(self):
+        return self._m
+
+    def show(self):
+        self.shown += 1
+
+    def click(self):
+        self.clicked += 1
+
+
+def test_messages_page_starts_with_setup(shell):
+    w, *_ = shell
+    w.navigate("messages")
+    page = w.pages["messages"]
+    assert page.view is None and not page.intro.isHidden()       # nothing loads until set up
+    assert not page.call_btn.isVisible()
+
+
+def test_messages_unread_count_badges(shell, qapp):
+    from ui.shell.pages.messages import unread_from_title
+    w, st, *_ = shell
+    assert unread_from_title("(3) Google Messages for web: Conversations") == 3
+    assert unread_from_title("Google Messages for web") == 0
+    w.pages["messages"]._on_title("(2) Google Messages for web")
+    assert st.unread_messages == 2
+    badge = w.sidebar.buttons["messages"]._badge
+    assert not badge.isHidden() and badge.text() == "2"
+    w.pages["messages"]._on_title("Google Messages for web")
+    assert st.unread_messages == 0 and badge.isHidden()
+
+
+def test_messages_notification_opens_conversation(shell, qapp):
+    w, *_ = shell
+    page = w.pages["messages"]
+    w.navigate("recents")
+    note = _FakeNote("Alice Anders", "See you at 5")
+    page._present(note)
+    summary, body, actions, kw = w.notifier.sent[-1]
+    assert (summary, body, kw["category"]) == ("Alice Anders", "See you at 5", "im.received")
+    nid = len(w.notifier.sent)
+    w.notifier.action.emit(nid, "default")
+    assert note.clicked == 1 and w.stack.currentWidget() is page
+
+
+def test_messages_call_button_matches_contacts(shell):
+    w, st, store, rec = shell
+    page = w.pages["messages"]
+    assert page.number_for("Alice Anders") == ("+13305550101", "Alice")
+    assert page.number_for("Someone Unknown") == ("", "")
+    assert page.number_for("(330) 555-0177") == ("(330) 555-0177", "(330) 555-0177")
+    assert page.number_for("262966") == ("", "")                  # short codes: no Call
+    page._set_peer("Bob Chen")
+    assert not page.call_btn.isHidden() and page.call_btn.text() == "Call Bob"
+    page.call_btn.click()
+    assert rec["dial_requested"][-1][0] == "+12165550123"
+    page._set_peer("")
+    assert page.call_btn.isHidden()
+
+
+def test_messages_links_stay_inside_or_open_outside():
+    from PyQt6.QtCore import QUrl
+    from ui.shell.pages.messages import inside
+    assert inside(QUrl("https://messages.google.com/web/conversations/12"))
+    assert inside(QUrl("https://accounts.google.com/v3/signin/identifier"))
+    assert not inside(QUrl("https://www.amazon.com/track"))
+    assert not inside(QUrl("http://messages.google.com/"))

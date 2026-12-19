@@ -33,6 +33,7 @@ from ui.shell.pages.device import DevicePage
 from ui.shell.pages.diagnostics import DiagnosticsPage, QtLogHandler
 from ui.shell.pages.dialer import DialerPage
 from ui.shell.pages.favorites import FavoritesPage
+from ui.shell.pages.messages import MessagesPage
 from ui.shell.pages.recents import RecentsPage
 from ui.shell.pages.settings import SettingsPage
 from ui.shell.sidebar import NAV, NAV_BOTTOM, Sidebar
@@ -141,6 +142,7 @@ class ShellWindow(QWidget):
             "favorites": FavoritesPage(self.ctx),
             "recents": RecentsPage(self.ctx),
             "dialer": DialerPage(self.ctx),
+            "messages": MessagesPage(self.ctx, self),
             "settings": SettingsPage(self.ctx),
             "diagnostics": DiagnosticsPage(self.ctx, self.log_handler),
             "device": DevicePage(self.ctx),
@@ -446,6 +448,8 @@ class ShellWindow(QWidget):
                                                 replaces=self._missed_nid, category="call.unanswered")
 
     def _on_notification_action(self, nid: int, key: str):
+        if self.pages["messages"].notification_action(nid, key):
+            return
         if nid == self._call_nid:
             if key == "hangup":
                 self.hangup_requested.emit()

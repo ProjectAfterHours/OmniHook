@@ -100,7 +100,7 @@ class AppState(QObject):
     calls_changed = pyqtSignal()          # call log rows changed
 
     FIELDS = ("connection", "device_name", "device_path", "devices", "phone",
-              "call", "muted", "notifications_muted", "missed_calls", "sync",
+              "call", "muted", "notifications_muted", "missed_calls", "unread_messages", "sync",
               "audio", "audio_link", "region", "codec", "features", "last_dialled",
               # multi-call (telephony.manager.CallManager is their only writer)
               "calls", "call_ops", "pending_op", "call_error", "capabilities")
@@ -116,6 +116,7 @@ class AppState(QObject):
         self.muted: bool = False
         self.notifications_muted: bool = False
         self.missed_calls: int = 0
+        self.unread_messages: int = 0         # Google Messages, from its page title
         self.sync: SyncStatus = SyncStatus()
         self.audio: AudioSelection = AudioSelection()
         self.audio_link: dict = {}

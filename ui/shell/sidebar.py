@@ -16,9 +16,10 @@ from ui.shell.widgets import (
 NAV = [("contacts", "Contacts", "users", "Ctrl+1"),
        ("favorites", "Favorites", "star", "Ctrl+2"),
        ("recents", "Recents", "clock", "Ctrl+3"),
-       ("dialer", "Dialer", "keypad", "Ctrl+4")]
-NAV_BOTTOM = [("settings", "Settings", "settings", "Ctrl+5"),
-              ("diagnostics", "Diagnostics", "pulse", "Ctrl+6")]
+       ("dialer", "Dialer", "keypad", "Ctrl+4"),
+       ("messages", "Messages", "message", "Ctrl+5")]
+NAV_BOTTOM = [("settings", "Settings", "settings", "Ctrl+6"),
+              ("diagnostics", "Diagnostics", "pulse", "Ctrl+7")]
 
 FULL_W = 232
 RAIL_W = 68
@@ -253,6 +254,8 @@ class Sidebar(QWidget):
         self.setFixedWidth(FULL_W)
         state.changed.connect(lambda n: n == "missed_calls" and
                               self.buttons["recents"].set_badge(state.missed_calls))
+        state.changed.connect(lambda n: n == "unread_messages" and
+                              self.buttons["messages"].set_badge(state.unread_messages))
 
     def _add(self, key, text, ic, sc) -> NavButton:
         b = NavButton(key, text, ic, sc)

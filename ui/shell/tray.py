@@ -68,6 +68,7 @@ class ShellTray(TrayIcon):
     def bind_state(self, state):
         self._state = state
         state.changed.connect(lambda name: name in ("call", "connection", "missed_calls",
+                                                    "unread_messages",
                                                     "device_name", "phone", "last_dialled",
                                                     "devices", "muted", "calls", "call_ops",
                                                     "pending_op")
@@ -94,7 +95,8 @@ class ShellTray(TrayIcon):
     def _sync(self):
         if self._state is None:
             return
-        self._missed_calls = self._state.missed_calls
+        # The badge counts missed calls and unread messages together.
+        self._missed_calls = self._state.missed_calls + getattr(self._state, "unread_messages", 0)
         self._update_menu_state()
         self._refresh_icon()
 
@@ -167,6 +169,9 @@ class ShellTray(TrayIcon):
             text = f"{text} · Do Not Disturb"
             tip = f"{tip}. Do Not Disturb is on: calls won't ring"
             self._act_status.setText(text)
+        unread = getattr(st, "unread_messages", 0)
+        if unread:
+            tip = f"{tip}. {unread} unread message{'s' if unread != 1 else ''}"
         self._tray.setToolTip(f"HandsFree — {tip}")
         ringing = st.call.phase == CallPhase.INCOMING
         active = st.in_call and not ringing

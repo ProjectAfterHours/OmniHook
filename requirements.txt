@@ -3,6 +3,9 @@ dbus-python>=1.3.2
 vobject>=0.9.6
 psutil>=5.9.0
 phonenumbers>=8.13
+# Messages page (Google Messages for Web). Ubuntu: python3-pyqt6.qtwebengine.
+# Must match PyQt6's Qt; without it the Messages page explains what to install.
+PyQt6-WebEngine>=6.10
 # Optional: offline voice dialing.
 # The speech model itself is installed from Settings › Voice & call intelligence.
 vosk>=0.3.45

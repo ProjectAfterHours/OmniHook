@@ -22,6 +22,7 @@ them as dependencies and apt installs them. Nothing is compiled.
 | Other Python | python3-psutil, python3-vobject, python3-phonenumbers |
 | Bluetooth | bluez, bluez-obexd |
 | Audio | pipewire-pulse, pulseaudio-utils (pactl, parec, pacat, paplay) |
+| Messages page | python3-pyqt6.qtwebengine (Qt's web view, ~150 MB) |
 | Voice dialing | **vosk is not in Ubuntu**: ship its prebuilt wheel inside the .deb |
 
 (The development copy runs in a venv with `--system-site-packages`:

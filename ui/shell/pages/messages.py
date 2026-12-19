@@ -1,0 +1,305 @@
+"""
+Messages: Google Messages for Web inside HandsFree.
+
+The page is Google's own (messages.google.com/web), so texts stay RCS with
+everything Google Messages does. HandsFree adds what's around it:
+  - new-message notifications in GNOME's style (click → the conversation),
+  - the unread count on the sidebar and tray (from the page title, "(2) …"),
+  - a Call button for the person you're texting, when they're a contact.
+
+Sign-in and pairing are kept in ~/.config/handsfree/messages. Nothing is
+sent over Bluetooth, and no message text is written to the log.
+"""
+from __future__ import annotations
+
+import logging
+import re
+import shutil
+from typing import Optional
+
+from PyQt6.QtCore import QTimer, QUrl, Qt
+from PyQt6.QtGui import QDesktopServices
+from PyQt6.QtWidgets import QHBoxLayout, QMenu, QPushButton, QVBoxLayout, QWidget
+
+from core.config import CONFIG_DIR, load_pref, save_pref
+from ui.shell.widgets import Card, IconButton, PageHeader, label, page_layout
+
+logger = logging.getLogger(__name__)
+
+HOME = "https://messages.google.com/web/conversations"
+PROFILE_DIR = CONFIG_DIR / "messages"
+# Pages allowed inside the view; any other link opens in the web browser.
+_INSIDE = ("messages.google.com", "accounts.google.com", "accounts.youtube.com",
+           "myaccount.google.com", "www.google.com", "ogs.google.com", "gds.google.com")
+_UNREAD = re.compile(r"^\((\d+)\)")
+
+try:                                         # Qt's web view (python3-pyqt6.qtwebengine)
+    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEnginePermission, QWebEngineProfile
+    from PyQt6.QtWebEngineWidgets import QWebEngineView
+    HAVE_WEB = True
+except Exception:                            # pragma: no cover - not installed
+    HAVE_WEB = False
+
+
+def enabled() -> bool:
+    """Messages was set up here, so it loads (in the background) at start."""
+    return bool(load_pref("messages_enabled", False))
+
+
+def unread_from_title(title: str) -> int:
+    m = _UNREAD.match(title or "")
+    return int(m.group(1)) if m else 0
+
+
+def inside(url: QUrl) -> bool:
+    return url.scheme() in ("https", "about", "data", "blob") and (
+        url.scheme() != "https" or url.host() in _INSIDE or url.host().endswith(".gstatic.com"))
+
+
+# Reads the open conversation's name from Google's page. Several guesses,
+# newest layout first; nothing found → "" and the Call button stays hidden.
+_HEADER_JS = r"""
+(function () {
+  var sels = ['mws-conversation-header h2', 'mws-conversation-header .title',
+              'mws-conversation-header [data-e2e-conversation-name]',
+              'mws-header .title-container h2', 'mws-conversation-container h2'];
+  for (var i = 0; i < sels.length; i++) {
+    var e = document.querySelector(sels[i]);
+    if (e && e.textContent.trim()) return e.textContent.trim();
+  }
+  return '';
+})()
+"""
+
+
+if HAVE_WEB:
+    class _Page(QWebEnginePage):
+        """Keeps Google's page in; links to anything else open in the browser."""
+
+        def acceptNavigationRequest(self, url, nav_type, is_main_frame):
+            if is_main_frame and not inside(url):
+                QDesktopServices.openUrl(url)
+                return False
+            return super().acceptNavigationRequest(url, nav_type, is_main_frame)
+
+        def createWindow(self, _type):
+            # target=_blank links: catch the URL in a throwaway page, open it outside.
+            tmp = QWebEnginePage(self.profile(), self)
+
+            def go(u, tmp=tmp):
+                if u.isValid() and not u.isEmpty():
+                    QDesktopServices.openUrl(u)
+                    tmp.deleteLater()
+            tmp.urlChanged.connect(go)
+            return tmp
+
+
+class MessagesPage(QWidget):
+    def __init__(self, ctx, host=None, parent=None):
+        super().__init__(parent)
+        self.ctx, self.host = ctx, host
+        self.view = None
+        self.page = None
+        self.profile = None
+        self._notes: dict[int, object] = {}       # desktop notification id → web notification
+        self._peer = ""                            # the open conversation's name or number
+        v = page_layout(self, spacing=12)
+        head = PageHeader("Messages")
+        self.call_btn = QPushButton("Call")
+        self.call_btn.setProperty("kind", "primary")
+        from ui.design import icons
+        self.call_btn.setIcon(icons.icon("phone", "#ffffff", 16))
+        self.call_btn.clicked.connect(self._call_peer)
+        self.call_btn.hide()
+        head.row.addWidget(self.call_btn)
+        self.more = IconButton("more", "More")
+        self.more.clicked.connect(self._menu)
+        self.more.hide()
+        head.row.addWidget(self.more)
+        v.addWidget(head)
+
+        self.body = QVBoxLayout()
+        self.body.setContentsMargins(0, 0, 0, 0)
+        v.addLayout(self.body, 1)
+        self.intro = self._intro()
+        self.body.addWidget(self.intro)
+        self._peer_timer = QTimer(self, singleShot=True, interval=700)
+        self._peer_timer.timeout.connect(self._read_peer)
+        if HAVE_WEB and enabled():
+            QTimer.singleShot(1500, self.start)    # load in the background for notifications
+
+    # ── set up ────────────────────────────────────────────────────────────────
+    def _intro(self) -> QWidget:
+        wrap = QWidget()
+        outer = QVBoxLayout(wrap)
+        outer.setContentsMargins(0, 0, 0, 0)
+        c = Card("Google Messages on your computer")
+        if HAVE_WEB:
+            text = ("Text from HandsFree with Google Messages for Web: your chats stay RCS, "
+                    "with typing indicators, read receipts and full-quality photos. "
+                    "Pair once by signing in with your Google account or scanning a QR code "
+                    "with your phone. New messages show a notification and a count on Messages.")
+        else:
+            text = ("Messages needs Qt's web view, which isn't installed. On Ubuntu, install "
+                    "the python3-pyqt6.qtwebengine package, then restart HandsFree.")
+        t = label(text, "body")
+        t.setWordWrap(True)
+        c.body.addWidget(t)
+        if HAVE_WEB:
+            self.setup_btn = QPushButton("Set up Messages")
+            self.setup_btn.setProperty("kind", "primary")
+            self.setup_btn.clicked.connect(self.start)
+            row = QHBoxLayout()
+            row.addWidget(self.setup_btn)
+            row.addStretch(1)
+            c.body.addLayout(row)
+        outer.addWidget(c)
+        outer.addStretch(1)
+        return wrap
+
+    def start(self):
+        """Create the web view and load Google Messages (once)."""
+        if self.view is not None or not HAVE_WEB:
+            return
+        save_pref("messages_enabled", True)
+        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
+        self.profile = QWebEngineProfile("handsfree-messages", self)
+        self.profile.setPersistentStoragePath(str(PROFILE_DIR / "storage"))
+        self.profile.setCachePath(str(PROFILE_DIR / "cache"))
+        self.profile.setPersistentCookiesPolicy(
+            QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        self.profile.setNotificationPresenter(self._present)
+        self.page = _Page(self.profile, self)
+        self.page.permissionRequested.connect(self._permission)
+        self.page.titleChanged.connect(self._on_title)
+        self.page.urlChanged.connect(lambda _u: self._peer_timer.start())
+        self.view = QWebEngineView()
+        self.view.setPage(self.page)
+        self.intro.hide()
+        self.body.addWidget(self.view, 1)
+        self.more.show()
+        self.view.load(QUrl(HOME))
+        logger.info("Messages: Google Messages for Web loading")
+
+    def _permission(self, perm):
+        # Notifications only; Google's page doesn't get the camera, mic or location.
+        if perm.permissionType() == QWebEnginePermission.PermissionType.Notifications:
+            perm.grant()
+        else:
+            logger.info("Messages: declined %s for the page", perm.permissionType().name)
+            perm.deny()
+
+    # ── unread count ─────────────────────────────────────────────────────────
+    def _on_title(self, title: str):
+        n = unread_from_title(title)
+        if n != getattr(self.ctx.state, "unread_messages", 0):
+            self.ctx.state.set("unread_messages", n)
+
+    # ── notifications ────────────────────────────────────────────────────────
+    def _looking(self) -> bool:
+        h = self.host
+        return bool(h and h.isActiveWindow() and self.isVisible())
+
+    def _present(self, note):
+        """A new message from Google's page → a GNOME notification."""
+        logger.info("Messages: new message")
+        notifier = getattr(self.host, "notifier", None)
+        if self._looking() or not notifier or not notifier.available:
+            note.show()
+            return
+        nid = notifier.notify(note.title() or "New message", note.message(),
+                              actions=[("default", "Open")],
+                              urgency=1, category="im.received")
+        if nid:
+            self._notes[nid] = note
+            note.closed.connect(lambda nid=nid: self._notes.pop(nid, None))
+        note.show()
+
+    def notification_action(self, nid: int, _key: str) -> bool:
+        """True if it was one of ours: open that conversation in HandsFree."""
+        note = self._notes.pop(nid, None)
+        if note is None:
+            return False
+        note.click()
+        if self.host:
+            self.host.show_full()
+            self.host.navigate("messages")
+        return True
+
+    # ── call the person you're texting ───────────────────────────────────────
+    def _read_peer(self):
+        if self.page is None:
+            return
+        if "/conversations/" not in self.page.url().path():
+            self._set_peer("")
+            return
+        self.page.runJavaScript(_HEADER_JS, 0, lambda r: self._set_peer(str(r or "")))
+
+    def _set_peer(self, name: str):
+        self._peer = name
+        number, who = self.number_for(name)
+        self.call_btn.setVisible(bool(number))
+        if number:
+            self.call_btn.setText(f"Call {who}")
+            self.call_btn.setToolTip(f"Call {who} from your phone")
+            self.call_btn.number = number
+
+    def number_for(self, name: str) -> tuple[str, str]:
+        """(number to dial, how to say who) for a conversation name, or ("", "")."""
+        name = (name or "").strip()
+        if not name:
+            return "", ""
+        digits = re.sub(r"\D", "", name)
+        if len(digits) >= 7 and len(digits) >= len(name.replace(" ", "")) - 4:
+            return name, name                          # a number: dial it as shown
+        from core.services.suggest import preferred_number
+        key = name.casefold()
+        for c in self.ctx.contacts.all():
+            names = {(c.display_name or "").casefold(), (c.custom_name or "").casefold()}
+            if key in names:
+                number = preferred_number(c, self.ctx.state.region)
+                if number:
+                    return number, (c.custom_name or c.display_name).split()[0]
+        return "", ""
+
+    def _call_peer(self):
+        number = getattr(self.call_btn, "number", "")
+        if number:
+            self.ctx.dial(number)
+
+    # ── menu ─────────────────────────────────────────────────────────────────
+    def _menu(self):
+        m = QMenu(self)
+        m.addAction("Reload", lambda: self.view and self.view.reload())
+        m.addAction("Open in web browser", lambda: QDesktopServices.openUrl(QUrl(HOME)))
+        m.addSeparator()
+        m.addAction("Turn off Messages…", self.turn_off)
+        m.exec(self.more.mapToGlobal(self.more.rect().bottomLeft()))
+
+    def turn_off(self, confirm: bool = True):
+        """Sign out here: remove the stored pairing and stop loading at start."""
+        if confirm:
+            from PyQt6.QtWidgets import QMessageBox
+            r = QMessageBox.question(
+                self, "Turn off Messages",
+                "Sign out of Google Messages in HandsFree and remove its pairing from this "
+                "computer? Your messages stay on your phone. To pair again later, choose "
+                "Set up Messages.\n\nAlso remove this computer under Device pairing in "
+                "Google Messages on your phone.")
+            if r != QMessageBox.StandardButton.Yes:
+                return
+        save_pref("messages_enabled", False)
+        if self.view is not None:
+            self.view.setPage(None)
+            self.body.removeWidget(self.view)
+            self.view.deleteLater()
+            self.page.deleteLater()
+            self.view = self.page = None
+        self.profile = None
+        self.intro.show()
+        self.more.hide()
+        self.call_btn.hide()
+        self.ctx.state.set("unread_messages", 0)
+        # The profile's files are released once Chromium lets go of them.
+        QTimer.singleShot(1500, lambda: shutil.rmtree(PROFILE_DIR, ignore_errors=True))
+        logger.info("Messages: turned off and pairing removed")
