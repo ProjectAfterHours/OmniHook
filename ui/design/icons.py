@@ -20,6 +20,14 @@ _HANDSET = ("M6.6 3.5h2.6l1.5 4.1-2 1.4a11.5 11.5 0 0 0 6.3 6.3l1.4-2 4.1 1.5v2.
 PATHS: dict[str, str] = {
     "phone": f'<path d="{_HANDSET}"/>',
     "phone-filled": f'<path d="{_HANDSET}" fill="currentColor"/>',
+    # The app's mark (resources/icon.svg without its dark edge): handset and
+    # calling waves, the outer wave on a thin open circle.
+    "brand": ('<path d="M11.45 1.41 A10.6 10.6 0 1 0 22.59 12.55" stroke-width="0.9" '
+              'stroke-opacity="0.85"/>'
+              '<g stroke-width="1.8"><path d="M16.14 2.24 A10.6 10.6 0 0 1 21.76 7.86"/>'
+              '<path d="M15.76 5.98 A7.1 7.1 0 0 1 18.02 8.24"/>'
+              '<g transform="translate(12 12) scale(0.64) translate(-12.6 -12)">'
+              f'<path d="{_HANDSET}" fill="currentColor" stroke-width="1.3"/></g></g>'),
     "phone-end": (f'<g transform="rotate(135 12 12) translate(0 1)">'
                   f'<path d="{_HANDSET}" fill="currentColor"/></g>'),
     "phone-incoming": f'<path d="{_HANDSET}"/><path d="M20.5 3.5l-5 5M15.5 4.5v4h4"/>',
