@@ -120,3 +120,15 @@ def test_installed_copy_uses_the_omnihook_command(home, monkeypatch):
     (home / "data" / "applications" / "handsfree.desktop").write_text("old")
     assert desktop.migrate_launcher()
     assert list((home / "data" / "applications").iterdir()) == []   # system launcher is used
+
+
+def test_second_launch_hands_over_gnomes_activation_token():
+    from core.single_instance import show_message, take_show, TOKEN_VAR
+    assert show_message({}) == "show"
+    msg = show_message({TOKEN_VAR: "gnome-shell/OmniHook/1234-5-host_TIME1"})
+    assert msg == "show gnome-shell/OmniHook/1234-5-host_TIME1"
+    env = {}
+    assert take_show(msg, env) and env[TOKEN_VAR] == "gnome-shell/OmniHook/1234-5-host_TIME1"
+    env = {}
+    assert take_show("show", env) and env == {}
+    assert not take_show("hello", env)

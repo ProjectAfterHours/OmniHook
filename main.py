@@ -191,7 +191,8 @@ def main():
     instance = SingleInstance()
     if not instance.acquire():
         log.info("OmniHook is already running — asking it to show its window")
-        instance.send("show")
+        from core.single_instance import show_message
+        instance.send(show_message())
         sys.exit(0)
 
     if args.ui:
@@ -208,7 +209,8 @@ def main():
 
     from core.app import HandsFreeApp
     app = HandsFreeApp(qt_app)
-    instance.message.connect(lambda msg: msg == "show" and app.show_window())
+    from core.single_instance import take_show
+    instance.message.connect(lambda msg: take_show(msg) and app.show_window())
     # The new interface opens its window when launched from the app grid;
     # --minimised (used by "Launch at login") always starts in the background.
     app.start(show_window=False if args.minimised else (True if app.uses_next_ui else None))

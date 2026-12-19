@@ -44,3 +44,26 @@ class SingleInstance(QObject):
             c = self._server.nextPendingConnection()
             c.readyRead.connect(lambda c=c: self.message.emit(bytes(c.readAll()).decode(errors="ignore").strip()))
             c.disconnected.connect(c.deleteLater)
+
+
+# A launch from GNOME (Wayland) carries a one-time permission to bring a
+# window to the front: XDG_ACTIVATION_TOKEN. When OmniHook is already running,
+# the new launch passes it on; the running copy puts it in its environment,
+# where Qt uses it on the next activateWindow(). Without it GNOME keeps the
+# launch's spinner going and won't raise the running window.
+TOKEN_VAR = "XDG_ACTIVATION_TOKEN"
+
+
+def show_message(environ=None) -> str:
+    token = (environ if environ is not None else os.environ).get(TOKEN_VAR, "").strip()
+    return f"show {token}" if token and " " not in token else "show"
+
+
+def take_show(msg: str, environ=None) -> bool:
+    """True for a "show" message; stores a token it carries for Qt to use."""
+    parts = msg.split()
+    if not parts or parts[0] != "show":
+        return False
+    if len(parts) == 2:
+        (environ if environ is not None else os.environ)[TOKEN_VAR] = parts[1]
+    return True
