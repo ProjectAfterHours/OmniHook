@@ -69,20 +69,44 @@ class _Signal:
     """Tiny Qt-free signal: widgets connect; dead receivers are dropped."""
 
     def __init__(self):
-        self._slots: list = []
+        self._slots: list = []            # weak references: a listener can go away
+
+    @staticmethod
+    def _ref(slot):
+        import weakref
+        if hasattr(slot, "__self__") and hasattr(slot, "__func__"):
+            return weakref.WeakMethod(slot)
+        return lambda: slot              # plain functions are kept
 
     def connect(self, slot):
-        self._slots.append(slot)
+        self._slots.append(self._ref(slot))
 
     def disconnect(self, slot):
-        self._slots = [s for s in self._slots if s != slot]
+        self._slots = [r for r in self._slots if r() is not None and r() != slot]
+
+    @staticmethod
+    def _gone(slot) -> bool:
+        """The Qt object behind a bound method was deleted. Calling into it
+        raises on some PyQt6 versions and crashes on others (6.10)."""
+        owner = getattr(slot, "__self__", None)
+        if owner is None:
+            return False
+        try:
+            from PyQt6 import sip
+            return sip.isdeleted(owner)
+        except (ImportError, TypeError):
+            return False
 
     def emit(self):
-        for slot in list(self._slots):
+        for ref in list(self._slots):
+            slot = ref()
+            if slot is None or self._gone(slot):
+                self._slots = [r for r in self._slots if r is not ref]
+                continue
             try:
                 slot()
             except RuntimeError:          # the widget behind the slot was deleted
-                self.disconnect(slot)
+                self._slots = [r for r in self._slots if r is not ref]
 
 
 class IntelligenceRegistry:
