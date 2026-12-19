@@ -480,9 +480,15 @@ class ShellWindow(QWidget):
     # open but behind others (or minimised) is closed and opened again: it then
     # comes up centred, in front and focused. One already in front is left be.
     REOPEN_DELAY_MS = 60
+    # A window shown this recently is still being focused by GNOME (not yet
+    # "active"): reopening it then is just a flicker, so it's only raised.
+    JUST_SHOWN_S = 1.5
 
     def bring_forward(self, win):
-        if win.isVisible() and (win.isMinimized() or not win.isActiveWindow()):
+        import time
+        just_shown = time.monotonic() - getattr(win, "_shown_at", -1e9) < self.JUST_SHOWN_S
+        if (win.isVisible() and not just_shown
+                and (win.isMinimized() or not win.isActiveWindow())):
             win.hide()
             QTimer.singleShot(self.REOPEN_DELAY_MS, lambda: self._show_front(win))
             return
@@ -490,12 +496,14 @@ class ShellWindow(QWidget):
 
     @staticmethod
     def _show_front(win):
+        import time
         if win.isMinimized():
             win.showNormal()
         else:
             win.show()
         win.raise_()
         win.activateWindow()
+        win._shown_at = time.monotonic()
 
     # ── Theme / layout ───────────────────────────────────────────────────────
     def showEvent(self, e):

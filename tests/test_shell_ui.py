@@ -1219,6 +1219,7 @@ def test_bring_forward_reopens_a_window_behind_others(shell, qapp, monkeypatch):
     events = []
     monkeypatch.setattr(w, "hide", lambda: events.append("hide"))
     monkeypatch.setattr(w, "isActiveWindow", lambda: False)        # open, but behind
+    w._shown_at = -1e9                                             # …for a while
     w.bring_forward(w)
     QTest.qWait(150)
     assert events == ["hide"] and w.isVisible()
@@ -1277,3 +1278,16 @@ def test_messages_notifications_cleared_when_all_read(shell):
     page._on_title("Google Messages")
     assert sorted(w.notifier.closed_ids) == sorted(ids) and page._notes == {}
     assert st.unread_messages == 0
+
+
+def test_bring_forward_leaves_a_window_that_just_opened(shell, qapp, monkeypatch):
+    """Launching opens the window, then asks for it again while GNOME is still
+    focusing it: that must not hide and reopen it (a visible flicker)."""
+    w, *_ = shell
+    w.show_and_raise()                                             # just opened
+    events = []
+    monkeypatch.setattr(w, "hide", lambda: events.append("hide"))
+    monkeypatch.setattr(w, "isActiveWindow", lambda: False)        # not focused yet
+    w.show_and_raise()
+    QTest.qWait(150)
+    assert events == [] and w.isVisible()
