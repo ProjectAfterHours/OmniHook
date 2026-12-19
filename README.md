@@ -33,6 +33,8 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
   retries when the phone drops part-way through connecting.
 - **GNOME Do Not Disturb:** calls still show but don't ring, and the tray icon
   shows a red dot while it's on.
+- **Apple Studio Display:** Set up offers a one-click fix for the static its
+  speaker makes at the start and end of calls on Linux.
 - **VoIP aware:** keeps out of the way while Teams, Zoom, Meet, Slack or
   Discord is in a call.
 
@@ -156,7 +158,8 @@ Python environment in `.venv` with Vosk, and add OmniHook to your app grid.
 OmniHook checks this computer when it starts and opens its **Set up** page if
 something needs doing: Bluetooth off, no phone paired, or Ubuntu's audio
 service holding the phone-call role (see below). Each item has its fix next
-to it. You can run the check again any time from Diagnostics › Set-up check.
+to it. It also recommends fixes it knows for your hardware, such as the
+Apple Studio Display's call static. You can run the check again any time from Diagnostics › Set-up check.
 
 ---
 

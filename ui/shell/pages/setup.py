@@ -9,11 +9,11 @@ from __future__ import annotations
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget
 
-from core.services.setup_check import OK, PROBLEM
+from core.services.setup_check import OK, PROBLEM, SUGGEST
 from ui.shell.context import ShellContext
 from ui.shell.widgets import Card, PageHeader, StatusDot, clear_layout, label, page_layout
 
-ROLE = {OK: "success", PROBLEM: "danger"}
+ROLE = {OK: "success", PROBLEM: "danger", SUGGEST: "warning"}
 
 
 class SetupPage(QWidget):
@@ -68,7 +68,9 @@ class SetupPage(QWidget):
             self.subline.setText(rep.message or "Fix them in order, top to bottom.")
         else:
             self.headline.setText("Everything's ready")
-            self.subline.setText(rep.message or "Calls from your phone will ring here.")
+            tip = (" One recommendation below." if any(c.status == SUGGEST for c in rep.checks)
+                   else "")
+            self.subline.setText(rep.message or "Calls from your phone will ring here." + tip)
 
         clear_layout(self._rows)
         self.buttons = {}
@@ -84,7 +86,7 @@ class SetupPage(QWidget):
             if c.detail and c.status != OK:
                 text.addWidget(label(c.detail, "caption", wrap=True))
             row.addLayout(text, 1)
-            if c.action and c.status == PROBLEM:
+            if c.action and c.status in (PROBLEM, SUGGEST):
                 b = QPushButton(c.action_label)
                 if c.action == "fix_calls":
                     b.setProperty("kind", "primary")

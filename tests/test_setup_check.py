@@ -174,7 +174,8 @@ def make_ctl(qapp, monkeypatch, facts, fixer=None):
                               on_ready=lambda: ready.append(1),
                               open_bluetooth=lambda: opened.append(1),
                               fixer=fixer or (lambda: (True, "Fixed.")),
-                              roles=lambda: None)
+                              roles=lambda: None, studio=lambda: (False, False),
+                              studio_fixer=lambda: (True, "Applied."))
     hfp.ctl = ctl
     return st, ctl, hfp, ready, opened, power
 
@@ -315,3 +316,61 @@ def test_profile_registration_outcome_is_reported(monkeypatch, error, status):
 def test_stop_wireplumber_fallback_is_gone():
     import bluetooth.hfp_profile as hp
     assert not hasattr(hp.HfpProfileManager, "_stop_wireplumber_and_retry")
+
+
+# ── Studio Display recommendation ────────────────────────────────────────────
+
+def test_studio_display_is_a_recommendation_not_a_problem():
+    f = sc.Facts(adapters=ON, phones=[PHONE], registration=sc.REG_OK, studio_display=True)
+    r = sc.SetupReport(sc.evaluate(f), checked=True)
+    studio = next(c for c in r.checks if c.key == "studio_display")
+    assert studio.status == sc.SUGGEST and studio.action == "fix_studio_display"
+    assert r.ready                              # never blocks calls
+    f.studio_fixed = True
+    assert next(c for c in sc.evaluate(f) if c.key == "studio_display").status == sc.OK
+    f.studio_display = False
+    assert not any(c.key == "studio_display" for c in sc.evaluate(f))
+
+
+def test_studio_display_detection(wp_dirs):
+    home, _, user_d = wp_dirs
+    run = lambda cmd, **kw: SimpleNamespace(
+        returncode=0, stdout="61\talsa_output.usb-Apple_Inc._Studio_Display_X-00.analog-stereo\n",
+        stderr="")
+    assert sc.studio_display_present(run)
+    assert not sc.studio_display_present(lambda *a, **k: SimpleNamespace(stdout="1\talsa_output.pci\n"))
+    assert not sc.studio_fix_present(home)
+    (user_d / "98-studio-display-clock.conf").write_text(sc.STUDIO_TEXT.replace(
+        "# Written by OmniHook", "# hand-written"))
+    assert sc.studio_fix_present(home)            # an existing hand-made rule counts
+
+
+def test_studio_fix_writes_rule_and_restarts(wp_dirs):
+    home, _, _ = wp_dirs
+    calls = []
+
+    def run(cmd, **kw):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0, stdout="libwireplumber 0.5.13", stderr="")
+    ok, msg = sc.apply_studio_fix(home, run=run)
+    f = home / ".config/wireplumber/wireplumber.conf.d/98-omnihook-studio-display.conf"
+    assert ok and f.read_text() == sc.STUDIO_TEXT and "priority.driver = 2500" in sc.STUDIO_TEXT
+    assert ["systemctl", "--user", "restart", "wireplumber"] in calls
+    assert sc.studio_fix_present(home)
+
+
+def test_audio_fixes_refused_during_a_call(qapp, monkeypatch):
+    from core.state import CallInfo, CallPhase
+    st, ctl, *_ = make_ctl(qapp, monkeypatch, {"bluez": True, "adapters": ON, "phones": [PHONE]})
+    fixed = []
+    ctl._studio_fixer = lambda: fixed.append(1) or (True, "")
+    st.set("call", CallInfo(phase=CallPhase.ACTIVE))
+    ctl.action("fix_studio_display")
+    ctl.action("fix_calls")
+    assert fixed == [] and "Not during a call" in st.setup.message and not st.setup.busy
+
+
+def test_studio_apply_from_controller(qapp, monkeypatch):
+    st, ctl, *_ = make_ctl(qapp, monkeypatch, {"bluez": True, "adapters": ON, "phones": [PHONE]})
+    ctl.action("fix_studio_display")
+    assert wait(qapp, lambda: st.setup.message == "Applied." and not st.setup.busy)

@@ -50,6 +50,34 @@ bluez_monitor.properties["bluez5.roles"] = "{ROLES_WITHOUT_HF}"
 """
 
 OK, PROBLEM, INFO = "ok", "problem", "info"
+SUGGEST = "suggest"          # recommended, never blocks calls
+
+# Apple Studio Display: its microphone outranks its speaker as PipeWire's
+# clock driver, so when a call opens the mic while the speaker is playing,
+# the speaker resyncs mid-stream: static at the start and end of every call.
+# Preferring the speaker as driver makes the mic follow instead.
+STUDIO_SINK = "alsa_output.usb-Apple_Inc._Studio_Display_"
+STUDIO_NAME = "98-omnihook-studio-display.conf"
+STUDIO_TEXT = """\
+# Written by OmniHook (Set up › Studio Display › Apply).
+# Makes the Apple Studio Display speaker PipeWire's clock driver whenever it
+# is active. Otherwise its microphone (higher priority by default) takes over
+# when a call opens it, the speaker resyncs mid-stream, and you hear static
+# at the start and end of calls.
+# Delete this file and run: systemctl --user restart wireplumber  to undo.
+monitor.alsa.rules = [
+  {
+    matches = [
+      { node.name = "~alsa_output.usb-Apple_Inc._Studio_Display_.*" }
+    ]
+    actions = {
+      update-props = {
+        priority.driver = 2500
+      }
+    }
+  }
+]
+"""
 
 
 @dataclass(frozen=True)
@@ -87,6 +115,8 @@ class Facts:
     registration_detail: str = ""
     roles_claim_hf: Optional[bool] = None   # WirePlumber config gives hfp_hf away?
     fix_tried: bool = False                 # Fix it already ran this session
+    studio_display: bool = False            # an Apple Studio Display speaker is present
+    studio_fixed: bool = False              # its clock rule is already configured
 
 
 def evaluate(f: Facts) -> tuple:
@@ -147,6 +177,19 @@ def evaluate(f: Facts) -> tuple:
             "Settings › Connected devices › Pair new device). On Android, "
             "allow contact sharing when it asks.",
             "open_bluetooth", "Open Bluetooth settings"))
+    if f.studio_display:
+        if f.studio_fixed:
+            out.append(Check("studio_display", OK,
+                             "Studio Display: no static at the start and end of calls"))
+        else:
+            out.append(Check(
+                "studio_display", SUGGEST,
+                "Studio Display: fix the static at the start and end of calls",
+                "When a call opens the Studio Display's microphone, its speaker "
+                "briefly loses sync and crackles. Apply adds a setting to your "
+                "own WirePlumber folder that keeps the speaker in charge, then "
+                "restarts audio (sound stops for a second). Delete the file to undo.",
+                "fix_studio_display", "Apply"))
     return tuple(out)
 
 
@@ -201,6 +244,59 @@ def fix_path(home: Optional[Path] = None, version: tuple = (0, 5)) -> Path:
     return home / ".config/wireplumber/wireplumber.conf.d" / FIX_NAME
 
 
+def studio_display_present(run: Callable = subprocess.run) -> bool:
+    try:
+        out = run(["pactl", "list", "short", "sinks"], capture_output=True, text=True,
+                  timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return STUDIO_SINK in out
+
+
+def studio_fix_present(home: Optional[Path] = None) -> bool:
+    """A WirePlumber rule already sets the Studio Display's driver priority."""
+    for d in _conf_dirs(home or Path.home()):
+        if d.is_dir():
+            for p in d.glob("*.conf"):
+                try:
+                    t = p.read_text(errors="ignore")
+                except OSError:
+                    continue
+                t = "\n".join(l.split("#", 1)[0] for l in t.splitlines())
+                if "Studio_Display" in t and "priority.driver" in t:
+                    return True
+    return False
+
+
+def _restart_wireplumber(run: Callable) -> tuple[bool, str]:
+    try:
+        r = run(["systemctl", "--user", "restart", "wireplumber"],
+                capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError) as e:
+        return False, f"Saved the setting, but couldn't restart WirePlumber ({e}). Log out and back in."
+    if r.returncode != 0:
+        detail = (r.stderr or "").strip().splitlines()[-1:] or [""]
+        return False, ("Saved the setting, but couldn't restart WirePlumber "
+                       f"({detail[0]}). Log out and back in to apply it.")
+    return True, ""
+
+
+def apply_studio_fix(home: Optional[Path] = None,
+                     run: Callable = subprocess.run) -> tuple[bool, str]:
+    if wireplumber_major_minor(run) < (0, 5):
+        return False, "This fix needs WirePlumber 0.5 or newer."
+    path = (home or Path.home()) / ".config/wireplumber/wireplumber.conf.d" / STUDIO_NAME
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(STUDIO_TEXT)
+    except OSError as e:
+        return False, f"Couldn't write {path}: {e.strerror or e}"
+    logger.info("Set-up fix: wrote %s; restarting WirePlumber", path)
+    ok, msg = _restart_wireplumber(run)
+    return (True, "Applied: the Studio Display speaker now stays in charge on calls.") if ok \
+        else (False, msg)
+
+
 def apply_calls_fix(home: Optional[Path] = None,
                     run: Callable = subprocess.run) -> tuple[bool, str]:
     """Write the WirePlumber setting and restart WirePlumber.
@@ -214,13 +310,7 @@ def apply_calls_fix(home: Optional[Path] = None,
         logger.error("Set-up fix: could not write %s: %s", path, e)
         return False, f"Couldn't write {path}: {e.strerror or e}"
     logger.info("Set-up fix: wrote %s; restarting WirePlumber", path)
-    try:
-        r = run(["systemctl", "--user", "restart", "wireplumber"],
-                capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.SubprocessError) as e:
-        return False, f"Saved the setting, but couldn't restart WirePlumber ({e}). Log out and back in."
-    if r.returncode != 0:
-        detail = (r.stderr or "").strip().splitlines()[-1:] or [""]
-        return False, ("Saved the setting, but couldn't restart WirePlumber "
-                       f"({detail[0]}). Log out and back in to apply it.")
+    ok, msg = _restart_wireplumber(run)
+    if not ok:
+        return False, msg
     return True, "Fixed: OmniHook now has the phone-call role."

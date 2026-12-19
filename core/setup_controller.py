@@ -24,11 +24,14 @@ RETRY_AFTER_FIX_MS = (1500, 4000, 8000)
 class SetupController(QObject):
     _facts_ready = pyqtSignal(object)
     _fix_done = pyqtSignal(bool, str)
+    _studio_done = pyqtSignal(bool, str)
 
     def __init__(self, state, hfp: Callable[[], object], power_on: Callable[[], None],
                  on_ready: Optional[Callable[[], None]] = None,
                  open_bluetooth: Optional[Callable[[], None]] = None,
                  fixer: Callable = sc.apply_calls_fix, roles: Callable = sc.roles_claim_hf,
+                 studio: Callable = lambda: (sc.studio_display_present(), sc.studio_fix_present()),
+                 studio_fixer: Callable = sc.apply_studio_fix,
                  parent=None):
         super().__init__(parent)
         self._state = state
@@ -38,6 +41,8 @@ class SetupController(QObject):
         self._open_bluetooth = open_bluetooth or _open_gnome_bluetooth
         self._fixer = fixer
         self._roles = roles
+        self._studio = studio
+        self._studio_fixer = studio_fixer
         self._registration = sc.REG_PENDING
         self._registration_detail = ""
         self._fix_tried = False
@@ -47,6 +52,7 @@ class SetupController(QObject):
         self._was_ready = False
         self._facts_ready.connect(self._apply)
         self._fix_done.connect(self._after_fix)
+        self._studio_done.connect(self._after_studio)
         self._debounce = QTimer(self, singleShot=True, interval=400)
         self._debounce.timeout.connect(self.recheck)
         state.changed.connect(self._on_state)
@@ -78,6 +84,10 @@ class SetupController(QObject):
                 facts["roles_claim_hf"] = self._roles()
             except Exception:
                 facts["roles_claim_hf"] = None
+            try:
+                facts["studio_display"], facts["studio_fixed"] = self._studio()
+            except Exception:
+                facts["studio_display"], facts["studio_fixed"] = False, False
             self._facts_ready.emit(facts)
         threading.Thread(target=work, daemon=True, name="SetupCheck").start()
 
@@ -87,7 +97,9 @@ class SetupController(QObject):
         facts = sc.Facts(bluez=d.get("bluez", False), adapters=d.get("adapters", []),
                          phones=d.get("phones", []), registration=self._registration,
                          registration_detail=self._registration_detail,
-                         roles_claim_hf=d.get("roles_claim_hf"), fix_tried=self._fix_tried)
+                         roles_claim_hf=d.get("roles_claim_hf"), fix_tried=self._fix_tried,
+                         studio_display=d.get("studio_display", False),
+                         studio_fixed=d.get("studio_fixed", False))
         report = sc.SetupReport(checks=sc.evaluate(facts), checked=True,
                                 busy=self._busy, message=self._message)
         if report.problems:
@@ -106,8 +118,14 @@ class SetupController(QObject):
     # ── Actions from the Set up page ─────────────────────────────────────────
     def action(self, key: str):
         logger.info("Set-up action: %s", key)
+        if key in ("fix_calls", "fix_studio_display") and self._state.in_call:
+            self._message = "Not during a call: this restarts audio. Try again after the call."
+            self._publish()
+            return
         if key == "fix_calls":
             self._fix_calls()
+        elif key == "fix_studio_display":
+            self._fix_studio()
         elif key == "power_on":
             self._power_on()
         elif key == "open_bluetooth":
@@ -131,6 +149,28 @@ class SetupController(QObject):
                 ok, msg = False, f"The fix failed: {e}"
             self._fix_done.emit(ok, msg)
         threading.Thread(target=work, daemon=True, name="SetupFix").start()
+
+    def _fix_studio(self):
+        if self._busy:
+            return
+        self._busy = "Applying: restarting audio…"
+        self._message = ""
+        self._publish()
+
+        def work():
+            try:
+                ok, msg = self._studio_fixer()
+            except Exception as e:
+                logger.exception("Studio Display fix failed")
+                ok, msg = False, f"The fix failed: {e}"
+            self._studio_done.emit(ok, msg)
+        threading.Thread(target=work, daemon=True, name="SetupFix").start()
+
+    @pyqtSlot(bool, str)
+    def _after_studio(self, ok: bool, msg: str):
+        self._busy, self._message = "", msg
+        self._publish()
+        self.recheck()
 
     @pyqtSlot(bool, str)
     def _after_fix(self, ok: bool, msg: str):
