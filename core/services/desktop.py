@@ -94,7 +94,21 @@ def install_launcher() -> Path:
         d = icons / "scalable" / "apps"
         d.mkdir(parents=True, exist_ok=True)
         (d / f"{APP_ID}.svg").write_bytes(svg.read_bytes())
+    _refresh_icon_index(icons)
     return p
+
+
+def _refresh_icon_index(icons: Path) -> None:
+    """A hicolor folder with an icon-theme.cache hides icons added after it
+    was built (GNOME then shows a generic icon): rebuild it if there is one."""
+    if not (icons / "icon-theme.cache").exists():
+        return
+    import subprocess
+    try:
+        subprocess.run(["gtk-update-icon-cache", "-f", "-t", str(icons)],
+                       capture_output=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def migrate_launcher() -> bool:

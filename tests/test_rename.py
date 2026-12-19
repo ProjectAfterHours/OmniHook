@@ -73,3 +73,23 @@ def test_launcher_and_autostart_swapped(home):
 def test_no_launcher_is_left_alone(home):
     assert not desktop.migrate_launcher()
     assert not (home / "data" / "applications").exists()
+
+
+def test_launcher_rebuilds_an_existing_icon_index(home, monkeypatch):
+    import subprocess
+    calls = []
+    monkeypatch.setattr(subprocess, "run", lambda cmd, **k: calls.append(cmd))
+    icons = home / "data" / "icons" / "hicolor"
+    desktop.install_launcher()
+    assert calls == []                                   # no index: nothing to do
+    (icons / "icon-theme.cache").write_bytes(b"x")
+    desktop.install_launcher()
+    assert calls and calls[0][0] == "gtk-update-icon-cache"
+
+
+def test_new_launcher_keeps_the_interface(home, monkeypatch):
+    monkeypatch.setenv("HANDSFREE_UI", "next")
+    (home / "data" / "applications").mkdir(parents=True)
+    (home / "data" / "applications" / "handsfree.desktop").write_text("old")
+    desktop.migrate_launcher()
+    assert "--ui next" in (home / "data" / "applications" / "omnihook.desktop").read_text()

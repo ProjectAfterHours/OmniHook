@@ -159,12 +159,6 @@ def main():
     qt_app.setApplicationName("OmniHook")
     qt_app.setApplicationDisplayName("OmniHook")
     qt_app.setApplicationVersion(__version__)
-    try:                       # a HandsFree launcher/autostart entry becomes OmniHook's
-        from core.services import desktop as _desktop
-        if _desktop.migrate_launcher():
-            log.info("Rename to OmniHook: launcher and login entries updated")
-    except Exception:
-        log.exception("Could not update the launcher after the rename")
     qt_app.setQuitOnLastWindowClosed(False)  # Stay alive in tray
 
     _icon_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "resources", "icon_256.png")
@@ -202,6 +196,15 @@ def main():
 
     if args.ui:
         os.environ["HANDSFREE_UI"] = args.ui
+
+    # After --ui is known, so the new launcher keeps it: a HandsFree
+    # launcher/login entry becomes OmniHook's.
+    try:                       # a HandsFree launcher/autostart entry becomes OmniHook's
+        from core.services import desktop as _desktop
+        if _desktop.migrate_launcher():
+            log.info("Rename to OmniHook: launcher and login entries updated")
+    except Exception:
+        log.exception("Could not update the launcher after the rename")
 
     from core.app import HandsFreeApp
     app = HandsFreeApp(qt_app)
