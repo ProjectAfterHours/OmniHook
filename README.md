@@ -77,9 +77,25 @@ Download `omnihook_<version>_amd64.deb` and its `.sha256` from the
 installing you can check it:
 
 ```bash
-sha256sum -c omnihook_*.deb.sha256
+sha256sum -c omnihook_*.deb.sha256      # the download is complete and unchanged
+dpkg-deb --contents omnihook_*.deb      # what it installs, and where
+```
+
+To check it was built by this repository's workflow, from the release's tag,
+verify its signed build record (attestation). That needs GitHub's `gh` 2.49 or
+newer; Ubuntu's own `gh` package is older, so install `gh` from
+[GitHub's apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md)
+first:
+
+```bash
 gh attestation verify omnihook_*.deb --repo ProjectAfterHours/OmniHook
-dpkg-deb --contents omnihook_*.deb
+```
+
+Or rebuild it yourself and compare: from 2.0.1 on, building the release's tag
+gives the identical file on any Ubuntu, so the SHA-256 matches the release's.
+
+```bash
+git checkout v<version> && packaging/build-deb.sh && cat dist/*.sha256
 ```
 
 The package holds OmniHook's Python source as committed, plus Vosk (offline
@@ -90,9 +106,7 @@ since 24.04. It restricts nothing else and applies only to the `omnihook`
 command. The one install script, [`packaging/debian/postinst`](packaging/debian/postinst),
 only loads that profile so it works without a restart. Install it with
 `sudo apt install ./omnihook_<version>_amd64.deb` (or double-click it) and
-open OmniHook from the app grid. To build the same file yourself:
-`packaging/build-deb.sh` (builds from the current commit; the same commit gives
-the same file).
+open OmniHook from the app grid.
 
 ### From source
 

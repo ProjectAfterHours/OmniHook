@@ -28,7 +28,7 @@ OUT="$(realpath -m "${1:-$ROOT/dist}")"
 VERSION="$(cat "$ROOT/VERSION")"
 PKG=omnihook
 ARCH=amd64
-MAINTAINER="${DEB_MAINTAINER:-OmniHook <omnihook@users.noreply.github.com>}"
+MAINTAINER="${DEB_MAINTAINER:-ProjectAfterHours <ProjectAfterHours@users.noreply.github.com>}"
 
 VOSK_WHEEL="vosk-0.3.45-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl"
 VOSK_SHA256="25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f"
@@ -136,12 +136,15 @@ $PKG ($VERSION) unstable; urgency=medium
 
   * Release $VERSION. See the git history for changes.
 
- -- $MAINTAINER  $(date -R -d "@$(git -C "$ROOT" log -1 --format=%ct)")
+ -- $MAINTAINER  $(LC_ALL=C TZ=UTC date -R -d "@$(git -C "$ROOT" log -1 --format=%ct)")
 EOF
 
 # 6. Control file. Depends: one line per package in ubuntu-depends.txt.
 DEPENDS="$(grep -v '^\s*#' "$ROOT/packaging/ubuntu-depends.txt" | grep -v '^\s*$' | paste -sd, - | sed 's/,/, /g')"
-SIZE_KB="$(du -sk --exclude=DEBIAN "$D" | cut -f1)"
+# Installed-Size the way dpkg-gencontrol counts it (file sizes rounded up to
+# KiB, 1 per directory or link), not du: du depends on the filesystem.
+SIZE_KB="$(find "$D" -path "$D/DEBIAN" -prune -o -mindepth 1 -printf '%y %s\n' |
+    awk '$1 == "f" { t += int(($2 + 1023) / 1024) } $1 != "f" { t += 1 } END { print t }')"
 mkdir -p "$D/DEBIAN"
 install -m0755 "$ROOT/packaging/debian/postinst" "$D/DEBIAN/postinst"
 echo "/etc/apparmor.d/$PKG" > "$D/DEBIAN/conffiles"
@@ -166,7 +169,9 @@ EOF
 # Same timestamps every build for the same commit (reproducible).
 STAMP="$(git -C "$ROOT" log -1 --format=%ct)"
 find "$D" -exec touch -h -d "@$STAMP" {} +
-find "$D" -type d -exec chmod 0755 {} +
+# Same permissions whatever the builder's umask: 0755 for directories and
+# executables, 0644 for the rest.
+chmod -R u+rwX,go=rX "$D"
 
 mkdir -p "$OUT"
 DEB="$OUT/${PKG}_${VERSION}_${ARCH}.deb"
