@@ -82,6 +82,9 @@ if HAVE_WEB:
                 return False
             return super().acceptNavigationRequest(url, nav_type, is_main_frame)
 
+        def javaScriptConsoleMessage(self, *_args):
+            pass                    # Google's page chatter stays out of the terminal and log
+
         def createWindow(self, _type):
             # target=_blank links: catch the URL in a throwaway page, open it outside.
             tmp = QWebEnginePage(self.profile(), self)
