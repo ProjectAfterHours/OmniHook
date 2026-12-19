@@ -1,117 +1,83 @@
 #!/usr/bin/env bash
-# HandsFree — installation helper for Linux
-set -e
+# OmniHook: install from this source folder (Ubuntu 24.04 or newer).
+#
+# Read this before running it. It does three things, and asks first:
+#   1. Installs the Ubuntu packages listed in packaging/ubuntu-depends.txt
+#      with apt (sudo asks for your password). Nothing is compiled.
+#   2. Makes a Python environment in .venv inside this folder that uses those
+#      packages, and adds Vosk (offline voice dialing) to it from PyPI.
+#   3. Adds OmniHook to your app grid, for your user only (~/.local/share).
+#
+# It changes no system settings. For the Bluetooth/WirePlumber set-up some
+# computers need, read and run scripts/setup.sh separately.
+#
+# Options: --yes (don't ask), --no-voice (skip Vosk).
+# To remove: scripts/uninstall.sh
 
-echo "=== HandsFree installer ==="
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+VENV="$ROOT/.venv"
+DEPS="$ROOT/packaging/ubuntu-depends.txt"
+ASSUME_YES=0
+VOICE=1
+for arg in "$@"; do
+    case "$arg" in
+        --yes|-y) ASSUME_YES=1 ;;
+        --no-voice) VOICE=0 ;;
+        *) echo "Unknown option: $arg"; exit 2 ;;
+    esac
+done
+
+ask() {
+    [ "$ASSUME_YES" = 1 ] && return 0
+    read -r -p "$1 [y/N] " answer
+    [[ "$answer" =~ ^[Yy]$ ]]
+}
+
+echo "=== OmniHook installer ==="
+echo "Folder: $ROOT"
 echo
 
-SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VENV_DIR="${SCRIPT_DIR}/.venv"
-
-# Detect distro family
-if command -v pacman &>/dev/null; then
-    DISTRO="arch"
-elif command -v apt-get &>/dev/null; then
-    DISTRO="debian"
-else
-    echo "Unsupported distro — please install dependencies manually."
-    echo "Required: bluez, bluez-obexd, python3-dbus, python3-gi, PyQt6, vobject, psutil"
+if ! command -v apt-get >/dev/null 2>&1; then
+    echo "This installer is for Ubuntu (apt). On other systems, install the"
+    echo "equivalents of the packages in packaging/ubuntu-depends.txt, then run:"
+    echo "  python3 main.py"
     exit 1
 fi
 
-# System packages
-echo "[1/3] Installing system dependencies..."
-if [ "$DISTRO" = "arch" ]; then
-    sudo pacman -Sy --needed --noconfirm \
-        python-pip \
-        python-dbus \
-        python-gobject \
-        bluez \
-        bluez-obex \
-        dbus \
-        glib2
-else
+mapfile -t PKGS < <(grep -v '^\s*#' "$DEPS" | grep -v '^\s*$')
+PKGS+=(python3-venv)
+
+echo "[1/3] Ubuntu packages:"
+printf '  %s\n' "${PKGS[@]}"
+if ask "Install these with apt (needs your password)?"; then
     sudo apt-get update -qq
-    sudo apt-get install -y \
-        python3-pip \
-        python3-venv \
-        python3-full \
-        python3-dbus \
-        python3-gi \
-        bluez \
-        bluez-obexd \
-        libdbus-1-dev \
-        libglib2.0-dev
-fi
-
-# Python packages
-echo "[2/3] Installing Python packages..."
-if [ "$DISTRO" = "arch" ]; then
-    # Arch ships dbus/gi as system packages — install only pure-Python packages
-    pip3 install --user vobject psutil PyQt6
+    sudo apt-get install -y "${PKGS[@]}"
 else
-    # Ubuntu 24.04+ uses an externally-managed Python — use a virtualenv
-    if python3 -c "import sys; exit(0 if sys.version_info >= (3,11) else 1)" 2>/dev/null || \
-       python3 -m pip install --dry-run pip 2>&1 | grep -q "externally-managed"; then
-        echo "  Detected externally-managed Python — using virtualenv at ${VENV_DIR}"
-        python3 -m venv --system-site-packages "${VENV_DIR}"
-        # system-site-packages gives us dbus + gi from apt; pip installs the rest
-        "${VENV_DIR}/bin/pip" install --quiet PyQt6 vobject psutil
-        PYTHON="${VENV_DIR}/bin/python3"
+    echo "Skipped. OmniHook won't start without them."
+fi
+echo
+
+echo "[2/3] Python environment: $VENV"
+if [ ! -x "$VENV/bin/python" ]; then
+    # --system-site-packages: use the Qt, D-Bus and other packages from apt.
+    python3 -m venv --system-site-packages "$VENV"
+fi
+if [ "$VOICE" = 1 ]; then
+    if ask "Add Vosk (offline voice dialing, about 7 MB) from PyPI?"; then
+        "$VENV/bin/pip" install --quiet "vosk>=0.3.45"
     else
-        pip3 install --user PyQt6 vobject psutil
-        PYTHON="python3"
+        echo "Skipped voice dialing. Add it later: $VENV/bin/pip install vosk"
     fi
 fi
-
-PYTHON="${PYTHON:-python3}"
-
-# Desktop entry + icon
-echo "[3/3] Creating desktop entry and installing icon..."
-
-# Install icon at standard XDG sizes
-for SIZE in 16 32 48 64 128 256 512; do
-    ICON_SRC="${SCRIPT_DIR}/resources/icon_${SIZE}.png"
-    if [ -f "$ICON_SRC" ]; then
-        ICON_DIR="${HOME}/.local/share/icons/hicolor/${SIZE}x${SIZE}/apps"
-        mkdir -p "$ICON_DIR"
-        cp "$ICON_SRC" "$ICON_DIR/handsfree.png"
-    fi
-done
-# Refresh icon cache if possible
-gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
-
-mkdir -p ~/.config/autostart ~/.local/share/applications
-
-cat > ~/.config/autostart/handsfree.desktop << EOF
-[Desktop Entry]
-Type=Application
-Name=HandsFree
-Comment=Bluetooth Hands-Free for your computer
-Exec=${PYTHON} ${SCRIPT_DIR}/main.py
-Icon=handsfree
-Hidden=false
-X-GNOME-Autostart-enabled=true
-EOF
-
-cat > ~/.local/share/applications/handsfree.desktop << EOF
-[Desktop Entry]
-Type=Application
-Name=HandsFree
-Comment=Bluetooth Hands-Free for your computer
-Exec=${PYTHON} ${SCRIPT_DIR}/main.py
-Icon=handsfree
-Categories=Utility;Network;
-StartupNotify=false
-EOF
-
 echo
-echo "=== Done! ==="
+
+echo "[3/3] App grid entry and icons for $(whoami)"
+if ask "Add OmniHook to your app grid?"; then
+    (cd "$ROOT" && "$VENV/bin/python" -c \
+        "from core.services import desktop; print('  ' + str(desktop.install_launcher()))")
+fi
 echo
-echo "To start HandsFree now:"
-echo "  ${PYTHON} ${SCRIPT_DIR}/main.py"
-echo
-echo "HandsFree will auto-start on next login."
-echo
-echo "IMPORTANT: If you get a WirePlumber conflict, see:"
-echo "  docs/wireplumber-setup.md"
+echo "Done. Open OmniHook from the app grid, or run:"
+echo "  $VENV/bin/python $ROOT/main.py"

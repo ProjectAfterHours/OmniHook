@@ -1,0 +1,51 @@
+# Builds the .deb in public when a version tag (v1.2.3) is pushed, and
+# publishes it on the GitHub release with its SHA-256 and a signed build
+# attestation, so anyone can check the download came from this repository's
+# code at that tag:
+#   sha256sum -c omnihook_<version>_amd64.deb.sha256
+#   gh attestation verify omnihook_<version>_amd64.deb --repo <owner>/<repo>
+name: Release
+
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write        # create the release
+  id-token: write        # sign the attestation
+  attestations: write
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tag matches VERSION
+        run: test "v$(cat VERSION)" = "${GITHUB_REF_NAME}"
+
+      - name: Build the .deb
+        env:
+          DEB_MAINTAINER: "${{ github.repository_owner }} <${{ github.repository_owner }}@users.noreply.github.com>"
+        run: packaging/build-deb.sh dist
+
+      - name: Check the package
+        run: |
+          dpkg-deb --info dist/*.deb
+          dpkg-deb --contents dist/*.deb
+          sha256sum -c dist/*.sha256 --strict
+          # no install scripts may run as root
+          ! dpkg-deb --ctrl-tarfile dist/*.deb | tar -t | grep -E 'preinst|postinst|prerm|postrm'
+
+      - name: Attest where it was built
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*.deb
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.sha256 \
+            --title "OmniHook ${GITHUB_REF_NAME#v}" \
+            --notes "Built by GitHub Actions from ${GITHUB_SHA::7}. Check the download: \`sha256sum -c *.sha256\` and \`gh attestation verify omnihook_*.deb --repo ${GITHUB_REPOSITORY}\`."

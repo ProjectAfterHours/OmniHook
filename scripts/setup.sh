@@ -1,5 +1,5 @@
 #!/bin/bash
-# One-time setup for HandsFree on Linux.
+# One-time setup for OmniHook on Linux.
 # Run once with: bash scripts/setup.sh
 #
 # Supports: Ubuntu, Debian, Fedora, Arch, openSUSE, Raspberry Pi OS, and
@@ -80,7 +80,7 @@ if command -v systemctl >/dev/null 2>&1 && systemctl is-system-running --quiet 2
     if [ -n "$_set_class_cmd" ]; then
         sudo tee "$SERVICE_FILE" > /dev/null << EOF
 [Unit]
-Description=Set Bluetooth device class for HandsFree
+Description=Set Bluetooth device class for OmniHook
 After=bluetooth.service
 Requires=bluetooth.service
 
@@ -122,7 +122,7 @@ if command -v wireplumber >/dev/null 2>&1; then
         WP_FILE="$WP_DIR/50-disable-hfp-hf.conf"
         mkdir -p "$WP_DIR"
         cat > "$WP_FILE" << 'EOF'
-# Disable WirePlumber's hfp_hf role — HandsFree app handles HFP directly.
+# Disable WirePlumber's hfp_hf role — OmniHook handles HFP directly.
 monitor.bluez.properties = {
   bluez5.roles = [ a2dp_sink a2dp_source bap_sink bap_source hfp_ag ]
 }
@@ -134,7 +134,7 @@ EOF
         WP_FILE="$WP_DIR/50-disable-hfp-hf.lua"
         mkdir -p "$WP_DIR"
         cat > "$WP_FILE" << 'EOF'
--- Disable WirePlumber's hfp_hf role — HandsFree app handles HFP directly.
+-- Disable WirePlumber's hfp_hf role — OmniHook handles HFP directly.
 bluez_monitor.properties = {
   ["bluez5.roles"] = "[ a2dp_sink a2dp_source bap_sink bap_source hfp_ag ]",
 }

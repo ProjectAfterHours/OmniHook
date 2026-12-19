@@ -1,0 +1,33 @@
+# Ubuntu packages OmniHook needs (one per line). Read by scripts/install.sh
+# and packaging/build-deb.sh, so both install exactly the same things.
+# Nothing here is compiled; everything comes prebuilt from Ubuntu.
+
+# Python and the Qt interface
+python3
+python3-pyqt6
+python3-pyqt6.qtsvg
+# Messages page (Google Messages for Web)
+python3-pyqt6.qtwebengine
+# Talking to BlueZ, contacts, phone numbers, processes
+python3-dbus
+python3-vobject
+python3-phonenumbers
+python3-psutil
+# Used by Vosk (offline voice dialing; Vosk itself isn't in Ubuntu)
+python3-cffi
+python3-requests
+python3-srt
+python3-tqdm
+python3-websockets
+# Bluetooth: calls (HFP) and contact sync (PBAP)
+bluez
+bluez-obexd
+# HD voice (mSBC) codec
+libsbc1
+# Audio: PipeWire with its PulseAudio tools (pactl, parec, pacat, paplay, pw-dump)
+pipewire-pulse
+pipewire-bin
+pulseaudio-utils
+# GNOME settings (Do Not Disturb) and the launcher's icon index
+libglib2.0-bin
+gtk-update-icon-cache

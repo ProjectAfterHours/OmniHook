@@ -63,65 +63,58 @@ Any Linux computer or laptop with Bluetooth 2.1 or newer. This covers virtually 
 
 ---
 
-## Requirements
+## Install (Ubuntu 26.04)
 
-### Linux
+There are two ways in. Both install the same Ubuntu packages, listed in
+[`packaging/ubuntu-depends.txt`](packaging/ubuntu-depends.txt); nothing is
+compiled.
 
-**Ubuntu / Debian:**
+### From a release (.deb)
+
+Download `omnihook_<version>_amd64.deb` and its `.sha256` from the
+Releases page. Each one is built by GitHub Actions from the tagged source
+([workflow](.github/workflows/release.yml)), not on anyone's computer. Before
+installing you can check it:
+
 ```bash
-sudo apt install bluez bluez-obexd python3-dbus python3-gi python3-venv python3-full
-pip install -r requirements.txt
+sha256sum -c omnihook_*.deb.sha256
+gh attestation verify omnihook_*.deb --repo <owner>/<repo>
+dpkg-deb --contents omnihook_*.deb
 ```
 
-> **Ubuntu 24.04+ / Kubuntu 24.04+:** Python is externally managed — use the install script (`bash scripts/install.sh`) which automatically creates a virtualenv, or run manually:
-> ```bash
-> python3 -m venv --system-site-packages .venv
-> .venv/bin/pip install PyQt6 vobject psutil
-> .venv/bin/python3 main.py
-> ```
+The package holds OmniHook's Python source as committed, plus Vosk (offline
+voice dialing, not in Ubuntu) unpacked from its official PyPI wheel. It has no
+install scripts: nothing runs as root at install time. Install it with
+`sudo apt install ./omnihook_<version>_amd64.deb` (or double-click it) and
+open OmniHook from the app grid. To build the same file yourself:
+`packaging/build-deb.sh` (builds from the current commit; the same commit gives
+the same file).
 
-**Arch / CachyOS / Manjaro:**
-```bash
-sudo pacman -Sy --needed python-dbus python-gobject bluez bluez-obex
-pip install -r requirements.txt
-```
-
-| Package | Purpose |
-|---|---|
-| `PyQt6` | UI framework |
-| `dbus-python` | BlueZ / obexd D-Bus communication |
-| `PyGObject` (python3-gi) | GLib main loop integration |
-| `vobject` | vCard parsing for PBAP contact sync |
-| `psutil` | VoIP process detection |
-
-### Audio
-
-HandsFree uses PipeWire (via `pactl`) for audio routing. PipeWire is the default on Ubuntu 22.04+, Fedora 34+, and most modern distros.
-
----
-
-## Quick Start
+### From source
 
 ```bash
-git clone https://github.com/PavelTarlev1/handsfree-linux.git
-cd handsfree-linux
+git clone <this repository>
+cd <its folder>
+less scripts/install.sh      # read it first
 bash scripts/install.sh
-python3 main.py
 ```
 
-The app starts in the system tray. Right-click the headset icon to connect your phone.
+The script asks before each step: install the Ubuntu packages (apt), make a
+Python environment in `.venv` with Vosk, and add OmniHook to your app grid.
+`scripts/uninstall.sh` removes the app grid entry and, if you ask, your data.
 
-**Debug mode** (shows detailed logs):
-```bash
-python3 main.py --debug
-```
+### Bluetooth set-up
+
+Some computers also need WirePlumber told to leave phone calls to OmniHook;
+see [WirePlumber conflict](#wireplumber-conflict) and `scripts/setup.sh`.
+OmniHook uses PipeWire for audio (the default on Ubuntu).
 
 ---
 
 ## Pairing your phone
 
 1. Pair your phone with your computer via system Bluetooth settings (just once).
-2. Open HandsFree → right-click tray icon → **Connect**.
+2. Open OmniHook → right-click tray icon → **Connect**.
 3. On Android: accept the contacts permission popup on your phone.  
    On iPhone: go to **Settings → Bluetooth → tap ⓘ next to your computer → enable "Sync Contacts"**.
 
@@ -183,9 +176,9 @@ resources/
 
 ## Configuration
 
-Config file: `~/.config/handsfree/config.toml` (created with defaults on first run)  
-Database: `~/.config/handsfree/contacts.db`  
-Logs: `~/.config/handsfree/handsfree.log`
+Config file: `~/.config/omnihook/config.toml` (created with defaults on first run)  
+Database: `~/.config/omnihook/contacts.db`  
+Logs: `~/.config/omnihook/omnihook.log`
 
 ---
 

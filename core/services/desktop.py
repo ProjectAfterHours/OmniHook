@@ -8,6 +8,9 @@ from pathlib import Path
 
 from core.brand import APP_ID, APP_NAME, OLD_APP_ID   # APP_ID: launcher, icon, setDesktopFileName
 ROOT = Path(__file__).resolve().parents[2]
+# The .deb puts a marker next to main.py: then the system provides the
+# launcher and icons (/usr/share), and `omnihook` is on PATH.
+PACKAGED = (ROOT / "PACKAGED").exists()
 
 
 def _xdg(var: str, default: str) -> Path:
@@ -23,6 +26,8 @@ def autostart_dir() -> Path:
 
 
 def exec_command(extra: str = "") -> str:
+    if PACKAGED:
+        return f"omnihook {extra}".strip()
     cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(ROOT / 'main.py'))}"
     ui = os.environ.get("HANDSFREE_UI", "")
     if ui in ("classic", "next"):
@@ -118,7 +123,8 @@ def migrate_launcher() -> bool:
     old_launcher, old_auto = apps / f"{OLD_APP_ID}.desktop", auto / f"{OLD_APP_ID}.desktop"
     changed = False
     if old_launcher.exists():
-        install_launcher()
+        if not PACKAGED:                 # installed copies use the system launcher
+            install_launcher()
         old_launcher.unlink()
         icons = _xdg("XDG_DATA_HOME", ".local/share") / "icons" / "hicolor"
         for f in list(icons.glob(f"*/apps/{OLD_APP_ID}.png")) + list(icons.glob(f"*/apps/{OLD_APP_ID}.svg")):

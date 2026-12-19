@@ -110,3 +110,13 @@ def test_old_updater_is_off():
 def test_omnihook_interface_is_the_default():
     from core.config import UIConfig
     assert UIConfig().shell == "next"
+
+
+def test_installed_copy_uses_the_omnihook_command(home, monkeypatch):
+    monkeypatch.setattr(desktop, "PACKAGED", True)
+    monkeypatch.delenv("HANDSFREE_UI", raising=False)
+    assert desktop.exec_command("--minimised") == "omnihook --minimised"
+    (home / "data" / "applications").mkdir(parents=True)
+    (home / "data" / "applications" / "handsfree.desktop").write_text("old")
+    assert desktop.migrate_launcher()
+    assert list((home / "data" / "applications").iterdir()) == []   # system launcher is used

@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Build omnihook_<version>_amd64.deb from this git checkout.
+#
+# What goes in (nothing is compiled):
+#   /usr/lib/omnihook/         OmniHook's Python source, as committed to git
+#   /usr/lib/omnihook/vendor/  Vosk (offline voice dialing; not in Ubuntu):
+#                              the official PyPI wheel, checked against its
+#                              published SHA-256, unpacked
+#   /usr/bin/omnihook          a two-line launcher script
+#   /usr/share/applications/   the app grid entry
+#   /usr/share/icons/hicolor/  the icons
+#   /usr/share/doc/omnihook/   licences
+# The package has no install scripts (nothing runs as root at install time).
+# Dependencies come from packaging/ubuntu-depends.txt.
+#
+# Usage: packaging/build-deb.sh [output-dir]      (default: dist/)
+# Needs: git, python3, dpkg-deb, and network access for the Vosk wheel
+# (or put the wheel in packaging/cache/ first).
+# Maintainer field: set DEB_MAINTAINER="Name <email>" to override.
+
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$(realpath -m "${1:-$ROOT/dist}")"
+VERSION="$(cat "$ROOT/VERSION")"
+PKG=omnihook
+ARCH=amd64
+MAINTAINER="${DEB_MAINTAINER:-OmniHook <omnihook@users.noreply.github.com>}"
+
+VOSK_WHEEL="vosk-0.3.45-py3-none-manylinux_2_12_x86_64.manylinux2010_x86_64.whl"
+VOSK_SHA256="25e025093c4399d7278f543568ed8cc5460ac3a4bf48c23673ace1e25d26619f"
+VOSK_URL="https://files.pythonhosted.org/packages/py3/v/vosk/$VOSK_WHEEL"
+
+# The app's own files: tracked in git, minus what users don't need.
+APP_PATHS=(main.py VERSION LICENSE THIRD_PARTY_LICENSES.md README.md
+           audio bluetooth contacts core intelligence platform_impl
+           resources telephony ui voip scripts/setup.sh)
+
+STAGE="$(mktemp -d)"
+trap 'rm -rf "$STAGE"' EXIT
+D="$STAGE/${PKG}_${VERSION}_${ARCH}"
+LIB="$D/usr/lib/$PKG"
+
+echo "Building $PKG $VERSION"
+
+# 1. App source, exactly as committed (no __pycache__, no local files).
+mkdir -p "$LIB"
+git -C "$ROOT" archive --format=tar HEAD -- "${APP_PATHS[@]}" | tar -x -C "$LIB"
+if [ -n "$(git -C "$ROOT" status --porcelain -- "${APP_PATHS[@]}")" ]; then
+    echo "warning: uncommitted changes are NOT in the package (it uses HEAD)"
+fi
+touch "$LIB/PACKAGED"          # core/services/desktop.py: use the system launcher
+
+# 2. Vosk, verified against the checksum PyPI publishes.
+CACHE="$ROOT/packaging/cache"
+mkdir -p "$CACHE"
+if [ ! -f "$CACHE/$VOSK_WHEEL" ]; then
+    curl -fsSL -o "$CACHE/$VOSK_WHEEL.part" "$VOSK_URL"
+    mv "$CACHE/$VOSK_WHEEL.part" "$CACHE/$VOSK_WHEEL"
+fi
+echo "$VOSK_SHA256  $CACHE/$VOSK_WHEEL" | sha256sum --check --quiet
+mkdir -p "$LIB/vendor"
+python3 - "$CACHE/$VOSK_WHEEL" "$LIB/vendor" <<'PY'
+import sys, zipfile
+zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
+PY
+chmod 0644 "$LIB/vendor/vosk/libvosk.so"
+
+# 3. Launcher.
+mkdir -p "$D/usr/bin"
+cat > "$D/usr/bin/$PKG" <<EOF
+#!/bin/sh
+# OmniHook launcher: system Python, plus Vosk from /usr/lib/$PKG/vendor.
+PYTHONPATH="/usr/lib/$PKG/vendor\${PYTHONPATH:+:\$PYTHONPATH}" exec /usr/bin/python3 /usr/lib/$PKG/main.py "\$@"
+EOF
+chmod 0755 "$D/usr/bin/$PKG"
+
+# 4. App grid entry and icons.
+mkdir -p "$D/usr/share/applications"
+cat > "$D/usr/share/applications/$PKG.desktop" <<EOF
+[Desktop Entry]
+Type=Application
+Name=OmniHook
+GenericName=Phone Calls
+Comment=Make and take your phone's calls on this computer over Bluetooth
+Exec=$PKG
+Icon=$PKG
+Terminal=false
+Categories=Network;Telephony;
+Keywords=phone;call;bluetooth;handsfree;omnihook;dialer;contacts;messages;
+StartupNotify=true
+StartupWMClass=$PKG
+SingleMainWindow=true
+EOF
+for size in 16 32 48 64 128 256 512; do
+    install -Dm0644 "$ROOT/resources/icon_$size.png" \
+        "$D/usr/share/icons/hicolor/${size}x${size}/apps/$PKG.png"
+done
+install -Dm0644 "$ROOT/resources/icon.svg" "$D/usr/share/icons/hicolor/scalable/apps/$PKG.svg"
+
+# 5. Licences.
+DOC="$D/usr/share/doc/$PKG"
+mkdir -p "$DOC"
+cat > "$DOC/copyright" <<EOF
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: OmniHook
+Comment: OmniHook is based on HandsFree for Linux by Pavel Tarlev
+ (https://github.com/PavelTarlev1/handsfree-linux), MIT License.
+
+Files: *
+License: MIT
+ See /usr/lib/$PKG/LICENSE
+
+Files: usr/lib/$PKG/vendor/vosk/*
+Copyright: Alpha Cephei Inc
+License: Apache-2.0
+ See /usr/share/common-licenses/Apache-2.0
+
+Comment: Other third-party notices: /usr/lib/$PKG/THIRD_PARTY_LICENSES.md
+EOF
+gzip -9n -c > "$DOC/changelog.gz" <<EOF
+$PKG ($VERSION) unstable; urgency=medium
+
+  * Release $VERSION. See the git history for changes.
+
+ -- $MAINTAINER  $(date -R -d "@$(git -C "$ROOT" log -1 --format=%ct)")
+EOF
+
+# 6. Control file. Depends: one line per package in ubuntu-depends.txt.
+DEPENDS="$(grep -v '^\s*#' "$ROOT/packaging/ubuntu-depends.txt" | grep -v '^\s*$' | paste -sd, - | sed 's/,/, /g')"
+SIZE_KB="$(du -sk --exclude=DEBIAN "$D" | cut -f1)"
+mkdir -p "$D/DEBIAN"
+cat > "$D/DEBIAN/control" <<EOF
+Package: $PKG
+Version: $VERSION
+Architecture: $ARCH
+Maintainer: $MAINTAINER
+Installed-Size: $SIZE_KB
+Depends: $DEPENDS
+Section: comm
+Priority: optional
+Homepage: https://github.com/PavelTarlev1/handsfree-linux
+Description: Phone calls and texts from your Android phone on the desktop
+ OmniHook connects to your phone over Bluetooth like a car kit: make and
+ answer calls with the computer's speakers and microphone (HD voice when the
+ phone offers it), browse and sync contacts, see recent calls, dial by voice
+ offline, and use Google Messages for Web for texts.
+EOF
+
+# Same timestamps every build for the same commit (reproducible).
+STAMP="$(git -C "$ROOT" log -1 --format=%ct)"
+find "$D" -exec touch -h -d "@$STAMP" {} +
+find "$D" -type d -exec chmod 0755 {} +
+
+mkdir -p "$OUT"
+DEB="$OUT/${PKG}_${VERSION}_${ARCH}.deb"
+SOURCE_DATE_EPOCH="$STAMP" dpkg-deb --root-owner-group -Zxz --build "$D" "$DEB" >/dev/null
+(cd "$OUT" && sha256sum "$(basename "$DEB")" > "$(basename "$DEB").sha256")
+echo "Built $DEB"
+cat "$DEB.sha256"

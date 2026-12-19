@@ -1,32 +1,31 @@
 #!/usr/bin/env bash
-# HandsFree — uninstaller
-set -e
+# OmniHook: remove what scripts/install.sh added for your user.
+# Leaves the Ubuntu packages (other apps may use them) and this folder.
+set -euo pipefail
 
-echo "=== HandsFree uninstaller ==="
-echo
-
-# Remove desktop entries
-rm -f ~/.config/autostart/handsfree.desktop
-rm -f ~/.local/share/applications/handsfree.desktop
-echo "Removed desktop entries."
-
-# Remove icons
-for SIZE in 16 32 48 64 128 256 512; do
-    rm -f "${HOME}/.local/share/icons/hicolor/${SIZE}x${SIZE}/apps/handsfree.png"
+echo "=== OmniHook uninstaller ==="
+for f in ~/.local/share/applications/omnihook.desktop ~/.config/autostart/omnihook.desktop; do
+    [ -e "$f" ] && rm -f "$f" && echo "Removed $f"
 done
-gtk-update-icon-cache -f -t "${HOME}/.local/share/icons/hicolor" 2>/dev/null || true
-echo "Removed icons."
-
-# Ask about user data
+for size in 16 32 48 64 128 256 512; do
+    rm -f "$HOME/.local/share/icons/hicolor/${size}x${size}/apps/omnihook.png"
+done
+rm -f "$HOME/.local/share/icons/hicolor/scalable/apps/omnihook.svg"
+[ -f "$HOME/.local/share/icons/hicolor/icon-theme.cache" ] && \
+    gtk-update-icon-cache -f -t "$HOME/.local/share/icons/hicolor" >/dev/null 2>&1 || true
+echo "Removed the app grid entry and icons."
 echo
-read -p "Delete contacts database and config? (~/.config/handsfree) [y/N] " answer
+read -r -p "Also delete your OmniHook settings, contacts and Messages sign-in (~/.config/omnihook)? [y/N] " answer
 if [[ "$answer" =~ ^[Yy]$ ]]; then
-    rm -rf ~/.config/handsfree
-    echo "Removed user data."
+    rm -rf ~/.config/omnihook ~/.config/OmniHook ~/.cache/omnihook
+    echo "Deleted."
 else
-    echo "Kept user data at ~/.config/handsfree"
+    echo "Kept ~/.config/omnihook."
 fi
-
+read -r -p "Also delete downloaded voice models (~/.local/share/omnihook)? [y/N] " answer
+if [[ "$answer" =~ ^[Yy]$ ]]; then
+    rm -rf ~/.local/share/omnihook
+    echo "Deleted."
+fi
 echo
-echo "=== Done! ==="
-echo "You can now delete the HandsFree-Linux folder manually."
+echo "Done. You can delete this folder (and its .venv) yourself."

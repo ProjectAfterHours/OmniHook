@@ -1,6 +1,10 @@
-# Packaging plan (to-do, agreed 2026-12-19)
+# Packaging plan (agreed 2026-12-19)
 
-Not started. Pick this up when HandsFree is ready to share.
+**Status (2026-12-19):** built. `packaging/build-deb.sh` makes
+`omnihook_<version>_amd64.deb` (reproducible, no install scripts);
+`.github/workflows/release.yml` builds and attests it on a version tag;
+`scripts/install.sh` installs from source on Ubuntu. Still open: the
+first-run set-up screen, a 24.04 test, a PPA, and the public repository.
 
 ## Decision
 

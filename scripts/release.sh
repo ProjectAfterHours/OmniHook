@@ -1,62 +1,25 @@
 #!/usr/bin/env bash
-# HandsFree — create a new release tarball and push a git tag
-set -e
+# OmniHook: prepare a release locally. Bumps VERSION, commits and tags.
+# It pushes nothing: it prints the push command for you to check and run.
+# Pushing the tag makes GitHub Actions build the .deb in public
+# (.github/workflows/release.yml), with a checksum and build attestation.
+set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-CURRENT=$(cat "$SCRIPT_DIR/VERSION")
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+CURRENT=$(cat "$ROOT/VERSION")
 echo "Current version: $CURRENT"
-echo
-read -p "New version (e.g. 1.1.0): " VERSION
-
+read -r -p "New version (X.Y.Z): " VERSION
 if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "Error: version must be in format X.Y.Z"
-    exit 1
+    echo "Version must look like 1.3.0"; exit 1
 fi
-
-# Revert everything if something goes wrong
-cleanup() {
-    if [[ $? -ne 0 ]]; then
-        echo
-        echo "Release failed — reverting..."
-        echo "$CURRENT" > "$SCRIPT_DIR/VERSION"
-        git -C "$SCRIPT_DIR" checkout -- VERSION 2>/dev/null || true
-        git -C "$SCRIPT_DIR" tag -d "v$VERSION" 2>/dev/null || true
-        echo "Reverted to $CURRENT"
-    fi
-}
-trap cleanup EXIT
-
-# Bump VERSION file
-echo "$VERSION" > "$SCRIPT_DIR/VERSION"
-echo "Bumped VERSION to $VERSION"
-
-# Commit and tag
-git -C "$SCRIPT_DIR" add VERSION
-git -C "$SCRIPT_DIR" commit -m "feat: v$VERSION"
-git -C "$SCRIPT_DIR" tag "v$VERSION"
-git -C "$SCRIPT_DIR" push
-git -C "$SCRIPT_DIR" push origin "v$VERSION"
-echo "Pushed tag v$VERSION"
-
-# Build tarball via git archive (clean, no untracked files)
-TARBALL="/tmp/handsfree-linux.tar.gz"
-git -C "$SCRIPT_DIR" archive --format=tar.gz --prefix="HandsFree-Linux-$VERSION/" "v$VERSION" -o "$TARBALL"
-echo "Tarball: $TARBALL"
-
-# Upload to GitHub release
-if command -v gh &>/dev/null; then
-    gh release create "v$VERSION" "$TARBALL" \
-        --repo PavelTarlev1/HandsFree-Linux \
-        --title "v$VERSION" \
-        --notes "> ⚠️ **Still in development — but fully working.**"
-    echo "Release published: https://github.com/PavelTarlev1/handsfree-linux/releases/tag/v$VERSION"
-else
-    echo
-    echo "gh CLI not found. Upload manually:"
-    echo "  https://github.com/PavelTarlev1/handsfree-linux/releases/new"
-    echo "  - Tag: v$VERSION"
-    echo "  - Asset: $TARBALL"
+if [ -n "$(git -C "$ROOT" status --porcelain)" ]; then
+    echo "Commit or stash your changes first."; exit 1
 fi
-
+echo "$VERSION" > "$ROOT/VERSION"
+git -C "$ROOT" add VERSION
+git -C "$ROOT" commit -m "OmniHook $VERSION"
+git -C "$ROOT" tag -a "v$VERSION" -m "OmniHook $VERSION"
 echo
-echo "=== Done! ==="
+echo "Tagged v$VERSION locally. Check it, then publish with:"
+echo "  git push origin HEAD v$VERSION"
+echo "(make sure 'origin' is your OmniHook repository: git remote -v)"
