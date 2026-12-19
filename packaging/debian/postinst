@@ -1,0 +1,8 @@
+#!/bin/sh
+# OmniHook's only install script. It loads OmniHook's AppArmor profile
+# (/etc/apparmor.d/omnihook) now instead of at the next restart. Nothing else.
+set -e
+if [ "$1" = configure ] && command -v apparmor_parser >/dev/null 2>&1 \
+        && [ -d /sys/kernel/security/apparmor ]; then
+    apparmor_parser -r -T -W /etc/apparmor.d/omnihook || true
+fi

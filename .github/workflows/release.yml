@@ -34,8 +34,11 @@ jobs:
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb
           sha256sum -c dist/*.sha256 --strict
-          # no install scripts may run as root
-          ! dpkg-deb --ctrl-tarfile dist/*.deb | tar -t | grep -E 'preinst|postinst|prerm|postrm'
+          # the only install script is packaging/debian/postinst, unchanged;
+          # the AppArmor profile is packaging/apparmor/omnihook, unchanged
+          ! dpkg-deb --ctrl-tarfile dist/*.deb | tar -t | grep -E 'preinst|prerm|postrm|config$'
+          dpkg-deb --ctrl-tarfile dist/*.deb | tar -xO ./postinst | cmp - packaging/debian/postinst
+          dpkg-deb --fsys-tarfile dist/*.deb | tar -xO ./etc/apparmor.d/omnihook | cmp - packaging/apparmor/omnihook
 
       - name: Attest where it was built
         uses: actions/attest-build-provenance@v2

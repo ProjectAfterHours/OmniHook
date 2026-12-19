@@ -83,8 +83,12 @@ dpkg-deb --contents omnihook_*.deb
 ```
 
 The package holds OmniHook's Python source as committed, plus Vosk (offline
-voice dialing, not in Ubuntu) unpacked from its official PyPI wheel. It has no
-install scripts: nothing runs as root at install time. Install it with
+voice dialing, not in Ubuntu) unpacked from its official PyPI wheel, and a
+small AppArmor profile ([`packaging/apparmor/omnihook`](packaging/apparmor/omnihook))
+that lets the Messages page's web engine sandbox web pages, as Ubuntu requires
+since 24.04. It restricts nothing else and applies only to the `omnihook`
+command. The one install script, [`packaging/debian/postinst`](packaging/debian/postinst),
+only loads that profile so it works without a restart. Install it with
 `sudo apt install ./omnihook_<version>_amd64.deb` (or double-click it) and
 open OmniHook from the app grid. To build the same file yourself:
 `packaging/build-deb.sh` (builds from the current commit; the same commit gives

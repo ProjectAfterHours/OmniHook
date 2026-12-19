@@ -6,11 +6,14 @@
 #   /usr/lib/omnihook/vendor/  Vosk (offline voice dialing; not in Ubuntu):
 #                              the official PyPI wheel, checked against its
 #                              published SHA-256, unpacked
-#   /usr/bin/omnihook          a two-line launcher script
+#   /usr/bin/omnihook          a short Python launcher script
+#   /etc/apparmor.d/omnihook   AppArmor profile: lets the Messages page's web
+#                              engine sandbox pages (packaging/apparmor/)
 #   /usr/share/applications/   the app grid entry
 #   /usr/share/icons/hicolor/  the icons
 #   /usr/share/doc/omnihook/   licences
-# The package has no install scripts (nothing runs as root at install time).
+# One install script, packaging/debian/postinst: it only loads that AppArmor
+# profile (otherwise it would apply after the next restart).
 # Dependencies come from packaging/ubuntu-depends.txt.
 #
 # Usage: packaging/build-deb.sh [output-dir]      (default: dist/)
@@ -66,14 +69,24 @@ zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])
 PY
 chmod 0644 "$LIB/vendor/vosk/libvosk.so"
 
-# 3. Launcher.
+# 3. Launcher: a Python script, not a shell script that starts Python, so
+# AppArmor's profile can attach to /usr/bin/omnihook itself.
 mkdir -p "$D/usr/bin"
-cat > "$D/usr/bin/$PKG" <<EOF
-#!/bin/sh
-# OmniHook launcher: system Python, plus Vosk from /usr/lib/$PKG/vendor.
-PYTHONPATH="/usr/lib/$PKG/vendor\${PYTHONPATH:+:\$PYTHONPATH}" exec /usr/bin/python3 /usr/lib/$PKG/main.py "\$@"
-EOF
+cat > "$D/usr/bin/$PKG" <<LAUNCHER
+#!/usr/bin/python3 -I
+# OmniHook launcher: runs /usr/lib/$PKG/main.py with the system Python,
+# plus Vosk from /usr/lib/$PKG/vendor.
+import runpy
+import sys
+
+sys.path[:0] = ["/usr/lib/$PKG", "/usr/lib/$PKG/vendor"]
+sys.argv[0] = "/usr/lib/$PKG/main.py"
+runpy.run_path("/usr/lib/$PKG/main.py", run_name="__main__")
+LAUNCHER
 chmod 0755 "$D/usr/bin/$PKG"
+
+# AppArmor profile (an /etc file: dpkg keeps local edits on upgrade).
+install -Dm0644 "$ROOT/packaging/apparmor/$PKG" "$D/etc/apparmor.d/$PKG"
 
 # 4. App grid entry and icons.
 mkdir -p "$D/usr/share/applications"
@@ -130,6 +143,8 @@ EOF
 DEPENDS="$(grep -v '^\s*#' "$ROOT/packaging/ubuntu-depends.txt" | grep -v '^\s*$' | paste -sd, - | sed 's/,/, /g')"
 SIZE_KB="$(du -sk --exclude=DEBIAN "$D" | cut -f1)"
 mkdir -p "$D/DEBIAN"
+install -m0755 "$ROOT/packaging/debian/postinst" "$D/DEBIAN/postinst"
+echo "/etc/apparmor.d/$PKG" > "$D/DEBIAN/conffiles"
 cat > "$D/DEBIAN/control" <<EOF
 Package: $PKG
 Version: $VERSION
@@ -137,6 +152,7 @@ Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $SIZE_KB
 Depends: $DEPENDS
+Recommends: apparmor
 Section: comm
 Priority: optional
 Homepage: https://github.com/PavelTarlev1/handsfree-linux

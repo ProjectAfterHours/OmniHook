@@ -42,7 +42,8 @@ def other_copy_running(root: Path, me: int | None = None) -> bool:
             if p.info["pid"] == me:
                 continue
             cmd = p.info["cmdline"] or []
-            if any(a == main or (a == "main.py" and p.info["cwd"] == str(root)) for a in cmd):
+            if any(a in (main, "/usr/bin/omnihook")
+                   or (a == "main.py" and p.info["cwd"] == str(root)) for a in cmd):
                 return True
         except (psutil.Error, TypeError):
             continue

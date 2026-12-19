@@ -1,7 +1,9 @@
 # Packaging plan (agreed 2026-12-19)
 
 **Status (2026-12-19):** built. `packaging/build-deb.sh` makes
-`omnihook_<version>_amd64.deb` (reproducible, no install scripts);
+`omnihook_<version>_amd64.deb` (reproducible; one install script, which
+only loads the AppArmor profile that lets the Messages web view sandbox
+pages);
 `.github/workflows/release.yml` builds and attests it on a version tag;
 `scripts/install.sh` installs from source on Ubuntu. Still open: the
 first-run set-up screen, a 24.04 test, a PPA, and the public repository.
