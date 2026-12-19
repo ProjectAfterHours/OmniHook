@@ -319,3 +319,35 @@ def test_sync_without_any_pictures_keeps_saved_ones(store):
     assert store.has_phone_photos()
     _pic(store, None, keep=True)
     assert store.get_contact_by_id(cid).photo_data == b"phone1"
+
+
+# ── Default number ────────────────────────────────────────────────────────────
+
+def test_default_number_survives_sync_and_falls_back(store):
+    from core.services.suggest import preferred_entry
+    cid = _jordan(store)
+    assert preferred_entry(store.get_contact_by_id(cid), "US").label == "Mobile"
+    store.set_default_number(cid, "+14085550123")                 # the work line
+    _jordan(store)                                                # a sync
+    c = store.get_contact_by_id(cid)
+    assert c.default_number == "+14085550123"
+    assert preferred_entry(c, "US").number == "+14085550123"
+    # the chosen number disappears from the phone: back to the mobile
+    store.upsert_contact(Contact(phone_uid="j", display_name="Jordan Example",
+                                 phone_number="+14085550100",
+                                 raw_vcard=VCARD.replace("+14085550123", "+14085550100")))
+    assert preferred_entry(store.get_contact_by_id(cid), "US").label == "Mobile"
+    store.set_default_number(cid, None)
+    assert store.get_contact_by_id(cid).default_number == ""
+
+
+def test_voice_dial_uses_default_number_first(store):
+    from intelligence.voice_dial import contact_refs
+    from intelligence.intents import pick_number
+    cid = _jordan(store)
+    ref = contact_refs(store.get_all(), "US")[0]
+    assert pick_number(ref, "")[1] == "Mobile"                    # "call Jordan"
+    assert pick_number(ref, "Work")[1] == "Work"                  # "call Jordan at work"
+    store.set_default_number(cid, "+14085550123")
+    ref = contact_refs(store.get_all(), "US")[0]
+    assert pick_number(ref, "")[1] == "Work"

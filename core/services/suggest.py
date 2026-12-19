@@ -74,9 +74,15 @@ def phone_entries(contact, region: Optional[str]) -> list[PhoneEntry]:
 
 
 def preferred_entry(contact, region: Optional[str]) -> Optional[PhoneEntry]:
-    """The number to use when one is needed: the mobile if there is one,
-    else the first that isn't a fax, else the first."""
+    """The number to use when one is needed: the one chosen as the contact's
+    default (if it's still on the contact), else the mobile, else the first
+    that isn't a fax, else the first."""
     entries = phone_entries(contact, region)
+    chosen = re.sub(r"\D", "", getattr(contact, "default_number", "") or "")
+    if chosen:
+        for e in entries:
+            if e.digits == chosen or (len(chosen) >= 7 and e.digits.endswith(chosen[-10:])):
+                return e
     for e in entries:
         if e.label == "Mobile":
             return e

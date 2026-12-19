@@ -54,6 +54,10 @@ class ContactService:
         self._store.rename_contact(contact_id, (name or "").strip() or None)
         self._changed()
 
+    def set_default_number(self, contact_id: int, number: Optional[str]) -> None:
+        self._store.set_default_number(contact_id, number)
+        self._changed()
+
     def set_photo(self, contact_id: int, data: Optional[bytes]) -> None:
         """Your own picture for the contact; None goes back to the phone's."""
         self._store.set_contact_photo(contact_id, data)

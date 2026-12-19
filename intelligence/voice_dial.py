@@ -153,10 +153,13 @@ class VoiceDial(QObject):
 
 def contact_refs(contacts, region) -> list:
     """ContactStore contacts → ContactRef list for name matching."""
-    from core.services.suggest import phone_entries
+    from core.services.suggest import phone_entries, preferred_entry
     out = []
     for c in contacts:
         entries = phone_entries(c, region)
+        best = preferred_entry(c, region)          # "call Jordan" → the default number
+        if best is not None:
+            entries = [best] + [e for e in entries if e != best]
         nums = tuple((e.label, e.e164 or e.number) for e in entries)   # unlabeled stays ""
         name = getattr(c, "effective_name", "") or getattr(c, "display_name", "")
         if name and nums:

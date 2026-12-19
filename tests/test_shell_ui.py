@@ -1073,3 +1073,24 @@ def test_settings_export_contacts(shell, qapp, tmp_path, monkeypatch):
     rows = list(csv.DictReader(open(f"{out}.csv", encoding="utf-8")))
     assert len(rows) == 3 and {r["First Name"] for r in rows} == {"Alice", "Bob", "Elena"}
     assert _toast_text(w) == "Exported 3 contacts to contacts.csv"
+
+
+def test_make_number_default(shell, qapp):
+    w, st, store, rec = shell
+    cid = store.upsert_contact(Contact(phone_uid="jx", display_name="Jordan Example",
+                                       phone_number="+14085550123", raw_vcard=_MULTI))
+    w.ctx.contacts._changed()
+    page = w.pages["contacts"]
+    d = page.detail
+    d.show_contact(store.get_contact_by_id(cid))
+    rows = lambda: [d._numbers.itemAt(i).widget() for i in range(d._numbers.count())]
+    work = rows()[0]
+    assert not work.make_default.isHidden() and work.make_default.isEnabled()
+    work.make_default.click()
+    qapp.processEvents()
+    assert store.get_contact_by_id(cid).default_number == "+14085550123"
+    d.show_contact(store.get_contact_by_id(cid))
+    assert d._call.text().strip() == "Call work"
+    assert not rows()[0].make_default.isEnabled()        # now the default
+    row = next(r for r in _items(page) if r["id"] == cid)
+    assert row["number"] == "+14085550123" and "Work" in row["subtitle"]

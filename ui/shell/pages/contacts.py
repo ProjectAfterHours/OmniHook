@@ -126,7 +126,7 @@ class ContactDetail(QWidget):
             if it.widget():
                 it.widget().deleteLater()
         for e in entries:
-            self._numbers.addWidget(self._number_row(e, e.number == self._best))
+            self._numbers.addWidget(self._number_row(e, e.number == self._best, len(entries) > 1))
         self._fav.blockSignals(True)
         self._fav.setChecked(bool(c.is_favorite))
         self._fav.blockSignals(False)
@@ -144,7 +144,7 @@ class ContactDetail(QWidget):
         if self.contact:
             self.ctx.contacts.toggle_favorite(self.contact.id)
 
-    def _number_row(self, e, preferred: bool) -> QWidget:
+    def _number_row(self, e, preferred: bool, several: bool = False) -> QWidget:
         row = QFrame()
         row.setObjectName("NumberRow")
         h = QHBoxLayout(row)
@@ -152,7 +152,7 @@ class ContactDetail(QWidget):
         h.setSpacing(6)
         text = QVBoxLayout()
         text.setSpacing(0)
-        kind = label(e.label or "Phone", "caption")
+        kind = label((e.label or "Phone") + (" · Default" if preferred and several else ""), "caption")
         num = label(self.ctx.fmt(e.number), "")
         num.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         text.addWidget(kind)
@@ -167,6 +167,17 @@ class ContactDetail(QWidget):
         copy.clicked.connect(lambda _=False, n=e.number: QGuiApplication.clipboard().setText(n))
         h.addWidget(call)
         h.addWidget(copy)
+        if several:
+            # Which number "Call", the lists, favorites and "call <name>" use.
+            make = IconButton("check", "This is the default number" if preferred
+                              else "Make this the default number",
+                              color_role="success" if preferred else "text_muted", size=18)
+            make.setAccessibleName("Default number" if preferred else f"Make {e.label or 'this number'} the default")
+            make.setEnabled(not preferred)
+            make.clicked.connect(lambda _=False, n=e.number: self.ctx.contacts.set_default_number(
+                self.contact.id, n))
+            h.addWidget(make)
+            row.make_default = make
         row.number = e.number
         return row
 

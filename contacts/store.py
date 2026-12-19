@@ -116,6 +116,9 @@ class ContactStore:
             # user_photo is one chosen in HandsFree, shown instead of it.
             if "user_photo" not in cols:
                 self._conn.execute("ALTER TABLE contacts ADD COLUMN user_photo BLOB")
+            # A number chosen as the contact's default; kept across syncs.
+            if "default_number" not in cols:
+                self._conn.execute("ALTER TABLE contacts ADD COLUMN default_number TEXT")
             log_cols = [r[1] for r in self._conn.execute("PRAGMA table_info(call_log)").fetchall()]
             if "source_uid" not in log_cols:
                 self._conn.execute("ALTER TABLE call_log ADD COLUMN source_uid TEXT")
@@ -307,6 +310,12 @@ class ContactStore:
         with self._lock:
             return self._conn.execute("SELECT COUNT(*) FROM contacts").fetchone()[0]
 
+    def set_default_number(self, contact_id: int, number: Optional[str]) -> None:
+        """The number to use for this contact (None: back to the mobile)."""
+        with self._lock, self._conn:
+            self._conn.execute("UPDATE contacts SET default_number = ? WHERE id = ?",
+                               (number or None, contact_id))
+
     def set_contact_photo(self, contact_id: int, photo_data: Optional[bytes]) -> None:
         """A picture chosen in HandsFree (None: go back to the phone's)."""
         with self._lock, self._conn:
@@ -331,6 +340,7 @@ class ContactStore:
             photo_data=((row["user_photo"] if "user_photo" in keys else None)
                         or (row["photo_data"] if "photo_data" in keys else None)),
             own_photo=bool("user_photo" in keys and row["user_photo"]),
+            default_number=(row["default_number"] or "") if "default_number" in keys else "",
         )
 
     # ── Call log ──────────────────────────────────────────────────────────────
