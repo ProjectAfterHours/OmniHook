@@ -1059,3 +1059,17 @@ def test_contact_shows_every_number_and_prefers_mobile(shell, qapp):
     from ui.shell.widgets import IconButton
     rows[2].findChildren(IconButton)[0].click()          # the home number's own call button
     assert rec["dial_requested"][-1] == ("+13305550199",)
+
+
+def test_settings_export_contacts(shell, qapp, tmp_path, monkeypatch):
+    import csv
+    from PyQt6.QtWidgets import QFileDialog
+    w, *_ = shell
+    out = tmp_path / "contacts"                          # no .csv: added for you
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
+    w.navigate("settings")
+    page = w.pages["settings"]
+    page._export_btn.click()
+    rows = list(csv.DictReader(open(f"{out}.csv", encoding="utf-8")))
+    assert len(rows) == 3 and {r["First Name"] for r in rows} == {"Alice", "Bob", "Elena"}
+    assert _toast_text(w) == "Exported 3 contacts to contacts.csv"

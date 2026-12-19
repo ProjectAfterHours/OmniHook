@@ -89,7 +89,38 @@ class SettingsPage(QWidget):
         sync_row = form_row("Contacts", self._sync_btn, "")
         sync_row.layout().itemAt(0).layout().addWidget(self._sync_lbl)
         c.body.addWidget(sync_row)
+        self._export_btn = QPushButton("Export…")
+        self._export_btn.setAccessibleName("Export contacts")
+        self._export_btn.clicked.connect(self._export_contacts)
+        c.body.addWidget(form_row(
+            "Export contacts", self._export_btn,
+            "Saves your synced contacts as a CSV file that Google Contacts can import. "
+            "Nothing on the phone changes."))
         self._col.addWidget(c)
+
+    def _export_contacts(self):
+        from pathlib import Path
+        from PyQt6.QtWidgets import QFileDialog, QMessageBox
+        from core.services import export
+        from ui.shell.components.toast import show_toast
+        contacts = self.ctx.contacts.all()
+        if not contacts:
+            show_toast(self, "No contacts to export yet. Sync with your phone first.")
+            return
+        folder = Path.home() / "Documents"
+        start = str((folder if folder.is_dir() else Path.home()) / export.default_filename())
+        path, _ = QFileDialog.getSaveFileName(self, "Export contacts", start,
+                                              "CSV for Google Contacts (*.csv)")
+        if not path:
+            return
+        if not path.lower().endswith(".csv"):
+            path += ".csv"
+        try:
+            n = export.write_google_csv(path, contacts)
+        except OSError as e:
+            QMessageBox.warning(self, "Export contacts", f"Couldn't save the file:\n{e.strerror or e}")
+            return
+        show_toast(self, f"Exported {n} contacts to {Path(path).name}")
 
     def _on_connect(self):
         st = self.ctx.state
