@@ -33,7 +33,7 @@ jobs:
         run: |
           dpkg-deb --info dist/*.deb
           dpkg-deb --contents dist/*.deb
-          sha256sum -c dist/*.sha256 --strict
+          (cd dist && sha256sum -c *.sha256 --strict)
           # the only install script is packaging/debian/postinst, unchanged;
           # the AppArmor profile is packaging/apparmor/omnihook, unchanged
           ! dpkg-deb --ctrl-tarfile dist/*.deb | tar -t | grep -E 'preinst|prerm|postrm|config$'
