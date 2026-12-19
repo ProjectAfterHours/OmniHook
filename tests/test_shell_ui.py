@@ -1260,3 +1260,20 @@ def test_compact_switch_both_ways(shell, qapp):
     assert w.mode == "full" and not w.compact.isVisible()
     assert w.stack.currentWidget() is w.pages["dialer"]
     assert back.switch.isChecked()
+
+
+def test_messages_notifications_cleared_when_all_read(shell):
+    """The dock counts notifications left in GNOME's list; once Google's
+    page shows nothing unread, ours are taken out."""
+    w, st, *_ = shell
+    page = w.pages["messages"]
+    w.navigate("recents")
+    page._present(_FakeNote("Alice Anders", "See you at 5"))
+    page._present(_FakeNote("Bob Chen", "On my way"))
+    ids = list(page._notes)
+    assert len(ids) == 2
+    page._on_title("(2) Google Messages")
+    assert w.notifier.closed_ids == []                 # still unread: kept
+    page._on_title("Google Messages")
+    assert sorted(w.notifier.closed_ids) == sorted(ids) and page._notes == {}
+    assert st.unread_messages == 0

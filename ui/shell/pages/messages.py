@@ -251,6 +251,8 @@ class MessagesPage(QWidget):
         n = unread_from_title(title)
         if n != getattr(self.ctx.state, "unread_messages", 0):
             self.ctx.state.set("unread_messages", n)
+        if n == 0:
+            self.clear_notifications()
 
     # ── notifications ────────────────────────────────────────────────────────
     def _looking(self) -> bool:
@@ -276,6 +278,17 @@ class MessagesPage(QWidget):
             while len(self._notes) > 30:
                 self._notes.pop(next(iter(self._notes)))
         note.show()
+
+    def clear_notifications(self):
+        """Everything is read: take our message notifications out of GNOME's
+        list (the dock counts the ones left there)."""
+        notifier = getattr(self.host, "notifier", None)
+        if not self._notes or notifier is None:
+            return
+        for nid in list(self._notes):
+            notifier.close(nid)
+        logger.info("Messages: all read — cleared %d notification(s)", len(self._notes))
+        self._notes.clear()
 
     def notification_action(self, nid: int, _key: str) -> bool:
         """True if it was one of ours: open that conversation in OmniHook."""
