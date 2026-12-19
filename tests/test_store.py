@@ -220,3 +220,67 @@ class TestGetCallLogForNumber:
         # Query by contact_id with a slightly different number
         logs = store.get_call_log_for_number("+9991234567", contact_id=cid)
         assert any(l.id == call_id for l in logs)
+
+
+# ── Every number on a contact ─────────────────────────────────────────────────
+
+VCARD = ("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jordan Example\r\nTEL;TYPE=WORK:+14085550123\r\n"
+         "TEL;TYPE=CELL:+13305550177\r\nitem1.TEL;TYPE=HOME:(330) 555-0199\r\nEND:VCARD\r\n")
+
+
+def _jordan(store):
+    return store.upsert_contact(Contact(phone_uid="j", display_name="Jordan Example",
+                                        phone_number="+14085550123", raw_vcard=VCARD))
+
+
+def test_vcard_numbers_reads_every_tel():
+    from contacts.models import vcard_numbers
+    assert vcard_numbers(VCARD) == ["+14085550123", "+13305550177", "(330) 555-0199"]
+    assert vcard_numbers(VCARD.replace("\r\n", "\n")) == ["+14085550123", "+13305550177",
+                                                         "(330) 555-0199"]
+
+
+def test_caller_id_matches_any_number(store):
+    cid = _jordan(store)
+    for n in ("+13305550177", "3305550177", "(330) 555-0199", "+14085550123"):
+        assert store.lookup_by_number(n).id == cid, n
+    assert store.numbers_for(cid) == ["+14085550123", "+13305550177", "3305550199"]
+
+
+def test_first_listed_number_wins_when_shared(store):
+    a = store.upsert_contact(Contact(phone_uid="a", display_name="Front Desk",
+                                     phone_number="+13305550177"))
+    _jordan(store)                        # lists the same number second
+    assert store.lookup_by_number("+13305550177").id == a
+
+
+def test_resync_and_delete_keep_numbers_current(store):
+    cid = _jordan(store)
+    store.upsert_contact(Contact(phone_uid="j", display_name="Jordan Example",
+                                 phone_number="+14085550123",
+                                 raw_vcard=VCARD.replace("+13305550177", "+13305550100")))
+    assert store.lookup_by_number("+13305550177") is None
+    assert store.lookup_by_number("+13305550100").id == cid
+    store.delete_contact(cid)
+    assert store.numbers_for(cid) == [] and store.lookup_by_number("+13305550100") is None
+
+
+def test_existing_database_is_backfilled(tmp_path):
+    db = tmp_path / "old.db"
+    s = ContactStore(db)
+    cid = _jordan(s)
+    s._conn.execute("DELETE FROM contact_numbers")       # as saved before the table existed
+    s._conn.commit()
+    s.close()
+    s = ContactStore(db)
+    assert s.lookup_by_number("+13305550177").id == cid
+    s.close()
+
+
+def test_history_includes_calls_from_other_numbers(store):
+    cid = _jordan(store)
+    store.log_call("incoming", "+13305550177", "2026-12-18T10:00:00Z")   # from the mobile
+    store.log_call("outgoing", "+14085550123", "2026-12-18T11:00:00Z")
+    store.log_call("outgoing", "+12165550000", "2026-12-18T12:00:00Z")   # someone else
+    got = [c.number for c in store.get_call_log_for_contact(cid)]
+    assert got == ["+14085550123", "+13305550177"]

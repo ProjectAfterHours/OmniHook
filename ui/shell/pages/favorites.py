@@ -8,6 +8,7 @@ from PyQt6.QtWidgets import (
 )
 
 from core.services import people
+from core.services.suggest import preferred_number
 from ui.shell.context import ShellContext
 from ui.shell.widgets import Avatar, EmptyState, PageHeader, label, page_layout
 
@@ -80,7 +81,8 @@ class FavoriteCard(QFrame):
         self.setFixedSize(150, 168)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        name = contact.effective_name or ctx.fmt(contact.phone_number)
+        self.number = preferred_number(contact, ctx.state.region)
+        name = contact.effective_name or ctx.fmt(self.number)
         self.setToolTip(f"Call {name}")
         self.setAccessibleName(f"Call {name}")
         v = QVBoxLayout(self)
@@ -95,7 +97,7 @@ class FavoriteCard(QFrame):
         fm = n.fontMetrics()
         n.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 130))
         v.addWidget(n)
-        num = label(ctx.fmt(contact.phone_number), "caption")
+        num = label(ctx.fmt(self.number), "caption")
         num.setAlignment(Qt.AlignmentFlag.AlignCenter)
         v.addWidget(num)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
@@ -116,7 +118,7 @@ class FavoriteCard(QFrame):
         m = QMenu(self)
         m.addAction("Call", self.clicked.emit)
         m.addAction("Copy number",
-                    lambda: QGuiApplication.clipboard().setText(self.contact.phone_number))
+                    lambda: QGuiApplication.clipboard().setText(self.number))
         m.addAction("Remove from favorites",
                     lambda: self.ctx.contacts.toggle_favorite(self.contact.id))
         m.exec(self.mapToGlobal(pos))
@@ -152,6 +154,6 @@ class FavoritesPage(QWidget):
         favs = sorted(self.ctx.contacts.favorites(), key=people.sort_key)
         for c in favs:
             card = FavoriteCard(c, self.ctx)
-            card.clicked.connect(lambda c=c: self.ctx.dial(c.phone_number))
+            card.clicked.connect(lambda card=card: self.ctx.dial(card.number))
             self._flow.addWidget(card)
         self._stack.setCurrentWidget(self._scroll if favs else self._empty)

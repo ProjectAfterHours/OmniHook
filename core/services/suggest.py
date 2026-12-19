@@ -73,6 +73,24 @@ def phone_entries(contact, region: Optional[str]) -> list[PhoneEntry]:
     return out
 
 
+def preferred_entry(contact, region: Optional[str]) -> Optional[PhoneEntry]:
+    """The number to use when one is needed: the mobile if there is one,
+    else the first that isn't a fax, else the first."""
+    entries = phone_entries(contact, region)
+    for e in entries:
+        if e.label == "Mobile":
+            return e
+    for e in entries:
+        if e.label != "Fax":
+            return e
+    return entries[0] if entries else None
+
+
+def preferred_number(contact, region: Optional[str]) -> str:
+    e = preferred_entry(contact, region)
+    return e.number if e else (contact.phone_number or "")
+
+
 def _add(out, seen, number, label, region):
     digits = re.sub(r"\D", "", number)
     if not digits:

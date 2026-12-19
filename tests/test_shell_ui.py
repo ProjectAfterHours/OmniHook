@@ -1032,3 +1032,30 @@ def test_voice_miss_names_the_mic(shell, qapp):
     finally:
         registry.set_voice_provider(None)
         w.hide()
+
+
+_MULTI = ("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Jordan Example\r\nTEL;TYPE=WORK:+14085550123\r\n"
+          "TEL;TYPE=CELL:+13305550177\r\nTEL;TYPE=HOME:+13305550199\r\nEND:VCARD\r\n")
+
+
+def test_contact_shows_every_number_and_prefers_mobile(shell, qapp):
+    w, st, store, rec = shell
+    connect(st)
+    cid = store.upsert_contact(Contact(phone_uid="jx", display_name="Jordan Example",
+                                       phone_number="+14085550123", raw_vcard=_MULTI))
+    w.ctx.contacts._changed() if hasattr(w.ctx.contacts, "_changed") else None
+    qapp.processEvents()
+    page = w.pages["contacts"]
+    row = next(r for r in _items(page) if r["id"] == cid)
+    assert row["number"] == "+13305550177"
+    assert row["subtitle"] == "(330) 555-0177 · Mobile · +2 more"
+    d = page.detail
+    d.show_contact(store.get_contact_by_id(cid))
+    rows = [d._numbers.itemAt(i).widget() for i in range(d._numbers.count())]
+    assert [r.number for r in rows] == ["+14085550123", "+13305550177", "+13305550199"]
+    assert d._call.text().strip() == "Call mobile"
+    d._call.click()
+    assert rec["dial_requested"][-1] == ("+13305550177",)
+    from ui.shell.widgets import IconButton
+    rows[2].findChildren(IconButton)[0].click()          # the home number's own call button
+    assert rec["dial_requested"][-1] == ("+13305550199",)

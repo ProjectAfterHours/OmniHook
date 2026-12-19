@@ -10,7 +10,7 @@ import threading
 from pathlib import Path
 from typing import Optional
 
-from contacts.models import Contact, CallLog
+from contacts.models import CallLog, Contact, vcard_numbers
 
 logger = logging.getLogger(__name__)
 
@@ -42,6 +42,17 @@ CREATE TABLE IF NOT EXISTS call_log (
 
 CREATE INDEX IF NOT EXISTS idx_call_log_number
     ON call_log (number);
+
+-- Every number on a contact (the first-listed one is also in contacts), so
+-- caller ID and call history match a mobile listed after a work number.
+CREATE TABLE IF NOT EXISTS contact_numbers (
+    contact_id        INTEGER NOT NULL,
+    number_normalized TEXT NOT NULL,
+    position          INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_contact_numbers_number
+    ON contact_numbers (number_normalized);
 """
 
 
@@ -108,6 +119,30 @@ class ContactStore:
                 "CREATE UNIQUE INDEX IF NOT EXISTS idx_call_log_source_uid "
                 "ON call_log (source_uid) WHERE source_uid IS NOT NULL"
             )
+            # Fill contact_numbers once for contacts saved before it existed.
+            if not self._conn.execute("SELECT 1 FROM contact_numbers LIMIT 1").fetchone():
+                for r in self._conn.execute(
+                        "SELECT id, phone_number, raw_vcard FROM contacts").fetchall():
+                    self._index_numbers(r["id"], r["phone_number"], r["raw_vcard"])
+
+    def _index_numbers(self, contact_id: int, primary: str, raw_vcard: Optional[str]) -> None:
+        """(Re)write contact_numbers for one contact. Caller holds the lock."""
+        self._conn.execute("DELETE FROM contact_numbers WHERE contact_id = ?", (contact_id,))
+        seen = set()
+        for n in [primary or ""] + vcard_numbers(raw_vcard):
+            norm = Contact.normalize_number(n)
+            if norm and norm not in seen:
+                seen.add(norm)
+                self._conn.execute(
+                    "INSERT INTO contact_numbers (contact_id, number_normalized, position) "
+                    "VALUES (?, ?, ?)", (contact_id, norm, len(seen) - 1))
+
+    def numbers_for(self, contact_id: int) -> list[str]:
+        """Normalized numbers of a contact, first-listed first."""
+        with self._lock:
+            return [r[0] for r in self._conn.execute(
+                "SELECT number_normalized FROM contact_numbers WHERE contact_id = ? "
+                "ORDER BY position", (contact_id,)).fetchall()]
 
     # ── Contacts ──────────────────────────────────────────────────────────────
 
@@ -143,7 +178,9 @@ class ContactStore:
                     contact.photo_data,
                 ),
             )
-            return cur.lastrowid or self._get_id_by_uid(contact.phone_uid)
+            cid = self._get_id_by_uid(contact.phone_uid)
+            self._index_numbers(cid, contact.phone_number, contact.raw_vcard)
+            return cid
 
     def _get_id_by_uid(self, uid: str) -> int:
         row = self._conn.execute(
@@ -162,6 +199,7 @@ class ContactStore:
     def delete_contact(self, contact_id: int) -> None:
         with self._lock, self._conn:
             self._conn.execute("DELETE FROM contacts WHERE id = ?", (contact_id,))
+            self._conn.execute("DELETE FROM contact_numbers WHERE contact_id = ?", (contact_id,))
 
     def get_all(self) -> list[Contact]:
         with self._lock:
@@ -191,30 +229,25 @@ class ContactStore:
         normalized = Contact.normalize_number(number)
         digits_only = normalized.lstrip("+")   # strip leading + for alternate matching
 
+        # Every number on a contact counts (contact_numbers); a contact's
+        # first-listed number wins when two contacts share one.
+        q = ("SELECT c.* FROM contact_numbers n JOIN contacts c ON c.id = n.contact_id "
+             "WHERE n.number_normalized {} ? ORDER BY n.position, c.id LIMIT 1")
         with self._lock:
             # 1. Exact normalized match
-            row = self._conn.execute(
-                "SELECT * FROM contacts WHERE phone_number_normalized = ? LIMIT 1",
-                (normalized,),
-            ).fetchone()
+            row = self._conn.execute(q.format("="), (normalized,)).fetchone()
 
             # 2. Exact match on digits-only form (handles missing/extra + prefix)
             if not row:
-                row = self._conn.execute(
-                    "SELECT * FROM contacts WHERE phone_number_normalized = ? LIMIT 1",
-                    (digits_only,),
-                ).fetchone()
+                row = self._conn.execute(q.format("="), (digits_only,)).fetchone()
 
-            # 3. Suffix match — try increasing suffix lengths (8, 9, 10 digits)
+            # 3. Suffix match — try decreasing suffix lengths (9, 8, 7 digits)
             #    to handle country-code prefix differences
             if not row:
                 for suffix_len in (9, 8, 7):
                     if len(digits_only) >= suffix_len:
-                        suffix = digits_only[-suffix_len:]
                         row = self._conn.execute(
-                            "SELECT * FROM contacts WHERE phone_number_normalized LIKE ? LIMIT 1",
-                            (f"%{suffix}",),
-                        ).fetchone()
+                            q.format("LIKE"), (f"%{digits_only[-suffix_len:]}",)).fetchone()
                         if row:
                             break
 
@@ -373,6 +406,32 @@ class ContactStore:
                        ORDER BY started_at DESC LIMIT ?""",
                     (number, f"%{suffix}", limit),
                 ).fetchall()
+        return [
+            CallLog(
+                id=r["id"], direction=r["direction"], number=r["number"],
+                contact_id=r["contact_id"], started_at=r["started_at"],
+                duration_sec=r["duration_sec"],
+                source_uid=r["source_uid"] if "source_uid" in r.keys() else None,
+            )
+            for r in rows
+        ]
+
+    def get_call_log_for_contact(self, contact_id: int, limit: int = 50) -> list[CallLog]:
+        """Calls linked to the contact or made to/from any of its numbers."""
+        nums = self.numbers_for(contact_id)
+        conds, args = ["contact_id = ?"], [contact_id]
+        for n in nums:
+            d = n.lstrip("+")
+            if len(d) >= 7:
+                conds.append("number LIKE ?")
+                args.append(f"%{d[-7:]}")
+            else:
+                conds.append("number = ?")
+                args.append(n)
+        with self._lock:
+            rows = self._conn.execute(
+                f"SELECT * FROM call_log WHERE {' OR '.join(conds)} "
+                "ORDER BY started_at DESC LIMIT ?", (*args, limit)).fetchall()
         return [
             CallLog(
                 id=r["id"], direction=r["direction"], number=r["number"],

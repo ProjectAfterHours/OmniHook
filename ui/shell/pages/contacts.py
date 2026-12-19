@@ -7,12 +7,13 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QAction, QGuiApplication
 from PyQt6.QtWidgets import (
     QDialog, QDialogButtonBox, QFileDialog, QFormLayout, QHBoxLayout, QInputDialog,
-    QLineEdit, QMenu, QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
+    QFrame, QLineEdit, QMenu, QMessageBox, QPushButton, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 from contacts.models import Contact
 from core.services import history, people
 from core.services.contacts import matches
+from core.services.suggest import phone_entries, preferred_entry, preferred_number
 from ui.shell.context import ShellContext
 from ui.shell.lists import RowList
 from ui.design import icons
@@ -24,11 +25,19 @@ WIDE = 700
 
 
 def contact_row(c: Contact, ctx: ShellContext, star: bool = True) -> dict:
+    entries = phone_entries(c, ctx.state.region)
+    best = preferred_entry(c, ctx.state.region)
+    number = best.number if best else c.phone_number
+    sub = ctx.fmt(number)
+    if best and best.label and len(entries) > 1:
+        sub = f"{sub} · {best.label}"
+    if len(entries) > 1:
+        sub = f"{sub} · +{len(entries) - 1} more"
     return {
-        "kind": "item", "id": c.id, "title": c.effective_name or ctx.fmt(c.phone_number),
-        "subtitle": ctx.fmt(c.phone_number), "name": c.effective_name,
+        "kind": "item", "id": c.id, "title": c.effective_name or ctx.fmt(number),
+        "subtitle": sub, "name": c.effective_name,
         "photo": people.photo_for(c), "key": c.phone_uid or c.effective_name,
-        "number": c.phone_number, "star": c.is_favorite if star else None, "payload": c,
+        "number": number, "star": c.is_favorite if star else None, "payload": c,
     }
 
 
@@ -65,23 +74,23 @@ class ContactDetail(QWidget):
         self._name.setWordWrap(True)
         self._name.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         v.addWidget(self._name)
-        self._number = label("", "muted")
-        self._number.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._number.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        v.addWidget(self._number)
-
         actions = QHBoxLayout()
         actions.addStretch(1)
         self._call = QPushButton("  Call")
         self._call.setProperty("kind", "success")
         self._call.setMinimumWidth(140)
-        self._call.clicked.connect(lambda: self.contact and ctx.dial(self.contact.phone_number))
-        self._copy = QPushButton("Copy number")
-        self._copy.clicked.connect(self._copy_number)
+        self._call.clicked.connect(lambda: self.contact and ctx.dial(self._best))
         actions.addWidget(self._call)
-        actions.addWidget(self._copy)
         actions.addStretch(1)
         v.addLayout(actions)
+        self._best = ""
+
+        # Every number on the contact, each with its own call and copy.
+        self._numbers_box = QWidget()
+        self._numbers = QVBoxLayout(self._numbers_box)
+        self._numbers.setContentsMargins(0, 0, 0, 0)
+        self._numbers.setSpacing(2)
+        v.addWidget(self._numbers_box)
 
         v.addSpacing(6)
         v.addWidget(hline())
@@ -104,8 +113,20 @@ class ContactDetail(QWidget):
         if not c:
             return
         self._avatar.set(c.effective_name, people.photo_for(c), c.phone_uid or c.effective_name)
-        self._name.setText(c.effective_name or self.ctx.fmt(c.phone_number))
-        self._number.setText(self.ctx.fmt(c.phone_number))
+        region = self.ctx.state.region
+        entries = phone_entries(c, region)
+        best = preferred_entry(c, region)
+        self._best = best.number if best else c.phone_number
+        self._name.setText(c.effective_name or self.ctx.fmt(self._best))
+        what = best.label.lower() if best and best.label and len(entries) > 1 else ""
+        self._call.setText(f"  Call {what}" if what else "  Call")
+        self._call.setToolTip(f"Call {self.ctx.fmt(self._best)}")
+        while self._numbers.count():
+            it = self._numbers.takeAt(0)
+            if it.widget():
+                it.widget().deleteLater()
+        for e in entries:
+            self._numbers.addWidget(self._number_row(e, e.number == self._best))
         self._fav.blockSignals(True)
         self._fav.setChecked(bool(c.is_favorite))
         self._fav.blockSignals(False)
@@ -123,9 +144,31 @@ class ContactDetail(QWidget):
         if self.contact:
             self.ctx.contacts.toggle_favorite(self.contact.id)
 
-    def _copy_number(self):
-        if self.contact:
-            QGuiApplication.clipboard().setText(self.contact.phone_number)
+    def _number_row(self, e, preferred: bool) -> QWidget:
+        row = QFrame()
+        row.setObjectName("NumberRow")
+        h = QHBoxLayout(row)
+        h.setContentsMargins(12, 6, 4, 6)
+        h.setSpacing(6)
+        text = QVBoxLayout()
+        text.setSpacing(0)
+        kind = label(e.label or "Phone", "caption")
+        num = label(self.ctx.fmt(e.number), "")
+        num.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        text.addWidget(kind)
+        text.addWidget(num)
+        h.addLayout(text, 1)
+        call = IconButton("phone", f"Call {e.label.lower() if e.label else ''} {self.ctx.fmt(e.number)}"
+                          .replace("  ", " "), color_role="success" if preferred else "text_muted")
+        call.setAccessibleName(f"Call {e.label or 'number'}")
+        call.clicked.connect(lambda _=False, n=e.number: self.ctx.dial(n))
+        copy = IconButton("copy", f"Copy {self.ctx.fmt(e.number)}", color_role="text_muted", size=18)
+        copy.setAccessibleName(f"Copy {e.label or 'number'}")
+        copy.clicked.connect(lambda _=False, n=e.number: QGuiApplication.clipboard().setText(n))
+        h.addWidget(call)
+        h.addWidget(copy)
+        row.number = e.number
+        return row
 
     def _menu(self):
         if not self.contact:

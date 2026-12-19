@@ -29,6 +29,10 @@ class ContactService:
         return self._store.lookup_by_number(number) if number else None
 
     def history(self, contact: Contact, limit: int = 10) -> list[CallLog]:
+        if contact.id is None:
+            return []
+        if hasattr(self._store, "get_call_log_for_contact"):
+            return self._store.get_call_log_for_contact(contact.id, limit=limit)
         if not contact.phone_number:
             return []
         return self._store.get_call_log_for_number(

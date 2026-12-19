@@ -63,11 +63,12 @@ def normalise(text: str) -> str:
 
 def _split_type(t: str) -> tuple[str, str]:
     for word in sorted(TYPE_WORDS, key=len, reverse=True):
-        for prep in ("on", "at", "on their", "at their", "on his", "on her", "at his", "at her"):
+        for prep in ("on", "at", "on the", "at the", "on their", "at their", "on his", "on her",
+                     "at his", "at her", "on my", "at my"):
             suffix = f" {prep} {word}"
             if t.endswith(suffix):
                 return t[: -len(suffix)].strip(), TYPE_WORDS[word]
-        if t.endswith(f" {word}") and len(t.split()) > 1 and word in ("mobile", "cell", "work", "home"):
+        if t.endswith(f" {word}") and len(t.split()) > 1 and word in ("mobile", "cell", "cellphone", "work", "office", "home"):
             return t[: -len(word) - 1].strip(), TYPE_WORDS[word]
     return t, ""
 

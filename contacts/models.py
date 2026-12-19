@@ -34,6 +34,21 @@ class Contact:
         return ("+" + digits) if has_plus else digits
 
 
+_VCARD_TEL = re.compile(r"^(?:item\d+\.)?TEL([^:\r\n]*):([^\r\n]+)\r?$", re.IGNORECASE | re.MULTILINE)
+
+
+def vcard_numbers(raw_vcard: Optional[str]) -> list[str]:
+    """Every TEL value on a vCard, in the order the phone listed them."""
+    out = []
+    for _params, value in _VCARD_TEL.findall(raw_vcard or ""):
+        value = value.strip()
+        if value.lower().startswith("tel:"):
+            value = value[4:]
+        if re.sub(r"\D", "", value):
+            out.append(value)
+    return out
+
+
 @dataclass
 class CallLog:
     id: Optional[int] = None

@@ -96,3 +96,15 @@ def test_clipped_or_padded_start_still_understood():
     for t in ("i'll bob chen", "uh call mom", "colin bob chen", "so call two one six five five five zero one two three"):
         assert intents.parse(t, refs).kind in ("contact", "number"), t
     assert intents.parse("what's the weather", refs).kind == "unknown"
+
+
+@pytest.mark.parametrize("said,kind", [
+    ("call bob chen office", "Work"), ("call bob chen at the office", "Work"),
+    ("call bob chen mobile", "Mobile"), ("call bob chen on his cell", "Mobile"),
+    ("call bob chen home", "Home"), ("phone bob chen at work", "Work"),
+])
+def test_number_type_words(said, kind):
+    refs = [ContactRef(1, "Bob Chen", (("Work", "+14085550100"), ("Mobile", "+13305550101"),
+                                       ("Home", "+13305550102")), "")]
+    p = parse(said, refs)
+    assert p.kind == "contact" and p.number_type == kind and p.name_query == "bob chen"
