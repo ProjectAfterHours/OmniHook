@@ -185,7 +185,8 @@ class NumberEntry(QWidget):
         self.region.region_selected.connect(lambda r: ctx.command("region", r))
         h.addWidget(self.region)
         self.field = QLineEdit()
-        self.field.setPlaceholderText("Name or number" if compact else "Enter a name or number")
+        # Short enough to fit beside the voice and clear buttons at any width.
+        self.field.setPlaceholderText("Name or number")
         self.field.setAccessibleName("Number to dial")
         self.field.setClearButtonEnabled(False)
         self.field.textEdited.connect(self._on_edited)

@@ -1349,3 +1349,28 @@ def test_first_run_shows_recommendations_once(shell, qapp):
     w.navigate("contacts")
     st.set("setup", sc.SetupReport(ready_with_tip.checks, True, message="x"))
     assert w.stack.currentWidget() is w.pages["contacts"]
+
+
+def test_empty_suggestions_heading_stays_at_top(qapp):
+    from types import SimpleNamespace
+    from ui.shell.components.controls import ContactSuggestions
+    ctx = SimpleNamespace(suggestions=SimpleNamespace(set_region=lambda r: None,
+                                                      suggest=lambda q, n: []),
+                          state=SimpleNamespace(region="US"), fmt=str)
+    w = ContactSuggestions(ctx)
+    w.resize(600, 900)
+    w.show()
+    w.update_for("")
+    qapp.processEvents()
+    assert w.title.text() == "Favorites and frequent"
+    assert w.title.geometry().top() < 40                     # not halfway down
+    mid = w.empty.geometry().center().y()
+    assert 350 < mid < 550                                     # message centred
+    w.close()
+
+
+def test_dialer_placeholder_fits(shell, qapp):
+    w, *_ = shell
+    from PyQt6.QtWidgets import QLineEdit
+    fields = [f for f in w.pages["dialer"].findChildren(QLineEdit) if f.placeholderText()]
+    assert fields and all(f.placeholderText() == "Name or number" for f in fields)

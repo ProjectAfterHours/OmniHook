@@ -81,6 +81,10 @@ class ContactSuggestions(QFrame):
         v.setSpacing(2)
         self.title = label("Suggestions", "section")
         self.title.setContentsMargins(10, 0, 0, 4)
+        # The heading keeps its height and stays at the top; the list or the
+        # empty message takes the rest (it used to share the space and drift
+        # to the middle when there was nothing to list).
+        self.title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         self.title.setVisible(title)
         v.addWidget(self.title)
         self.list = RowList(show_call=True)
@@ -93,7 +97,7 @@ class ContactSuggestions(QFrame):
         self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty.setWordWrap(True)
         self.empty.setContentsMargins(12, 12, 12, 12)
-        v.addWidget(self.empty)
+        v.addWidget(self.empty, 1)
         self.items: list = []
 
     def _clicked(self, index):
