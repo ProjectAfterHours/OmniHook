@@ -179,7 +179,7 @@ class AudioManager:
             self._call_codec = codec
 
         # Preferred: the link the phone opened itself (wait briefly for it).
-        if self._pending_evt.wait(timeout=3.0):
+        if self._pending_evt.wait(timeout=self.PHONE_LINK_WAIT_S):
             fd, pcodec = self._take_pending()
             if fd >= 0:
                 if not sco_fd_alive(fd):
@@ -199,6 +199,11 @@ class AudioManager:
             return   # accepted while we were waiting
         self._connect_from_here(codec)
 
+    # How long to wait for the phone to open the call-audio link itself before
+    # opening it from here. A phone that opens it does so within the same
+    # second (HD calls); one that doesn't leaves the call on its own speaker
+    # for as long as we wait, so this is kept short.
+    PHONE_LINK_WAIT_S = 1.0
     RECOVER_WITHIN_S = 3.0      # a link that dies this soon after starting was stale
     REOPEN_GRACE_S = 1.5        # give the phone this long to reopen it itself
 

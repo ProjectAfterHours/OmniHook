@@ -141,3 +141,27 @@ def test_fd_alive_true_for_open_socket_without_sco_options():
     b.sendall(b"x")                                      # readable data isn't an error
     assert sb.sco_fd_alive(a.fileno())
     a.close(); b.close()
+
+
+def test_connects_from_here_after_one_second_when_the_phone_doesnt(monkeypatch):
+    """A phone that leaves the audio link to us (standard-voice calls) keeps
+    the call on its own speaker while we wait, so the wait is about 1 s."""
+    m = manager(monkeypatch)
+    t0 = time.monotonic()
+    m.on_call_started(m.CODEC_CVSD)
+    waited = time.monotonic() - t0
+    assert m._bridge.started_here == [m.CODEC_CVSD]
+    assert 0.9 <= waited < 1.5
+
+
+def test_phone_opened_link_is_used_without_waiting(monkeypatch):
+    m = manager(monkeypatch)
+    monkeypatch.setattr(am, "sco_fd_alive", lambda f: True)
+    a, b = socket.socketpair()
+    fd = os.dup(a.fileno())
+    m._on_sco_accepted(fd, m.CODEC_MSBC)
+    t0 = time.monotonic()
+    m.on_call_started(m.CODEC_MSBC)
+    assert time.monotonic() - t0 < 0.5
+    assert m._bridge.started_fd == [fd] and m._bridge.started_here == []
+    a.close(); b.close()
