@@ -134,8 +134,24 @@ def scale_css(css: str) -> str:
     from ui.design import typescale
     if typescale.factor() == 1.0:
         return css
-    return re.sub(r"\b(font-size|min-height):\s*(\d+)px",
-                  lambda m: f"{m.group(1)}: {typescale.fs(int(m.group(2)))}px", css)
+    def px(rule, key):
+        m = re.search(rf"\b{key}:\s*(\d+)px", rule)
+        return int(m.group(1)) if m else None
+
+    def block(b):
+        rule = b.group(0)
+        size = lambda m: f"{m.group(1)}: {typescale.fs(int(m.group(2)))}px"
+        rule = re.sub(r"\b(font-size):\s*(\d+)px", size, rule)
+        h = px(rule, "min-height")
+        if h is None or px(rule, "max-height") is not None:
+            return rule                       # fixed-size (round) buttons keep their size
+        rule = re.sub(r"\b(min-height):\s*(\d+)px", size, rule)
+        r = px(rule, "border-radius")
+        if r is not None and r * 2 >= h:      # a pill stays a pill as it grows
+            rule = re.sub(r"\bborder-radius:\s*\d+px",
+                          f"border-radius: {typescale.fs(h) // 2}px", rule)
+        return rule
+    return re.sub(r"\{[^{}]*\}", block, css)
 
 
 def stylesheet(p: Palette) -> str:

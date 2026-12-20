@@ -86,6 +86,7 @@ class UIConfig:
     close_to_tray: bool = True        # closing the window keeps OmniHook running
     compact_on_call: bool = False     # switch to the compact window during calls
     compact_on_top: bool = False      # keep the compact window above others (X11 only)
+    sidebar_width: int = 0            # dragged width of the sidebar; 0 = follows the text size
 
 
 @dataclass
@@ -175,6 +176,8 @@ class Config:
         for key in ("close_to_tray", "compact_on_call", "compact_on_top"):
             if isinstance(ui.get(key), bool):
                 setattr(self.ui, key, ui[key])
+        if isinstance(ui.get("sidebar_width"), int) and not isinstance(ui.get("sidebar_width"), bool):
+            self.ui.sidebar_width = max(0, ui["sidebar_width"])
 
         intel = data.get("intelligence", {})
         for key in ("voice_dial", "save_transcripts"):

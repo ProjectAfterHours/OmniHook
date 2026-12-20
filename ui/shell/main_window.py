@@ -38,7 +38,7 @@ from ui.shell.pages.recents import RecentsPage
 from ui.shell.pages.settings import SettingsPage
 from ui.shell.pages.setup import SetupPage
 from ui.shell.pages.phone_screen import PhoneScreenPage
-from ui.shell.sidebar import NAV, NAV_BOTTOM, Sidebar
+from ui.shell.sidebar import NAV, NAV_BOTTOM, Sidebar, SidebarEdge
 from ui.shell.widgets import retheme_tree, set_palette
 
 logger = logging.getLogger(__name__)
@@ -135,7 +135,11 @@ class ShellWindow(QWidget):
         self.sidebar.connect_clicked.connect(self._connect_preferred)
         self.sidebar.details_clicked.connect(lambda: self.navigate("device"))
         self.sidebar.return_to_call.connect(lambda: self._show_call(True))
+        self.sidebar.set_dragged_width(cfg.ui.sidebar_width)
         root.addWidget(self.sidebar)
+        self.sidebar_edge = SidebarEdge(self.sidebar)
+        self.sidebar_edge.resized.connect(lambda w: self.ui_option_changed.emit("sidebar_width", w))
+        root.addWidget(self.sidebar_edge)
 
         self.stack = QStackedWidget()
         self.stack.setObjectName("Pages")

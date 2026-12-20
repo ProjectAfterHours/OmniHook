@@ -258,7 +258,9 @@ class Sidebar(QWidget):
         v.addStretch(1)
         for key, text, ic, sc in NAV_BOTTOM:
             v.addWidget(self._add(key, text, ic, sc))
-        self.setFixedWidth(FULL_W)
+        self.dragged_w = 0          # 0 = follows the text size
+        self._compact = False
+        self.setFixedWidth(self.full_width())
         state.changed.connect(lambda n: n == "missed_calls" and
                               self.buttons["recents"].set_badge(state.missed_calls))
         state.changed.connect(lambda n: n == "unread_messages" and
@@ -281,11 +283,62 @@ class Sidebar(QWidget):
                 x.setChecked(False)
             self.group.setExclusive(True)
 
+    # Width: grows with GNOME's text size, and can be dragged wider or narrower.
+    MIN_W, MAX_W = 180, 440
+
+    def full_width(self) -> int:
+        from ui.design.typescale import fs
+        w = self.dragged_w or fs(FULL_W)
+        return max(self.MIN_W, min(self.MAX_W, w))
+
+    def set_dragged_width(self, w: int):
+        self.dragged_w = max(self.MIN_W, min(self.MAX_W, int(w))) if w else 0
+        if not self._compact:
+            self.setFixedWidth(self.full_width())
+
+    def retheme(self, _p=None):
+        """GNOME's text size may have changed: follow it unless dragged."""
+        if not self._compact:
+            self.setFixedWidth(self.full_width())
+
     def set_compact(self, compact: bool):
-        self.setFixedWidth(RAIL_W if compact else FULL_W)
+        self._compact = compact
+        self.setFixedWidth(RAIL_W if compact else self.full_width())
         m = (8, 12, 8, 12) if compact else (12, 14, 12, 14)
         self.layout().setContentsMargins(*m)
         for b in self.buttons.values():
             b.set_compact(compact)
         self.card.set_compact(compact)
         self.callbar.set_compact(compact)
+
+
+class SidebarEdge(QWidget):
+    """The sidebar's right edge: drag it to make the sidebar wider or narrower.
+    Double-click goes back to the size that follows GNOME's text size."""
+    resized = pyqtSignal(int)        # new width when the drag ends; 0 = automatic
+
+    def __init__(self, sidebar: "Sidebar", parent=None):
+        super().__init__(parent)
+        self.sidebar = sidebar
+        self.setFixedWidth(6)
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        self.setToolTip("Drag to resize · double-click to reset")
+        self._dragging = False
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.MouseButton.LeftButton and not self.sidebar._compact:
+            self._dragging = True
+
+    def mouseMoveEvent(self, e):
+        if self._dragging:
+            x = int(e.globalPosition().x()) - self.sidebar.mapToGlobal(self.sidebar.rect().topLeft()).x()
+            self.sidebar.set_dragged_width(x)
+
+    def mouseReleaseEvent(self, e):
+        if self._dragging:
+            self._dragging = False
+            self.resized.emit(self.sidebar.dragged_w)
+
+    def mouseDoubleClickEvent(self, e):
+        self.sidebar.set_dragged_width(0)
+        self.resized.emit(0)

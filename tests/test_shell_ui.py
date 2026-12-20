@@ -1545,3 +1545,27 @@ def test_dialer_placeholder_fits(shell, qapp):
     from PyQt6.QtWidgets import QLineEdit
     fields = [f for f in w.pages["dialer"].findChildren(QLineEdit) if f.placeholderText()]
     assert fields and all(f.placeholderText() == "Name or number" for f in fields)
+
+
+def test_sidebar_follows_text_size_and_can_be_dragged(shell, qapp):
+    from ui.design import typescale as t
+    from ui.shell.sidebar import FULL_W
+    w, *_ = shell
+    sb, edge = w.sidebar, w.sidebar_edge
+    saved = []
+    w.ui_option_changed.connect(lambda k, v: saved.append((k, v)))
+    w.resize(1100, 760); w.show(); qapp.processEvents()
+    assert sb.width() == FULL_W
+    t.set_text("", 1.2)
+    try:
+        sb.retheme()
+        assert sb.width() == round(FULL_W * 1.2)              # grows with GNOME's text
+        sb.set_dragged_width(320); edge.resized.emit(sb.dragged_w)
+        assert sb.width() == 320 and ("sidebar_width", 320) in saved
+        sb.set_dragged_width(9999)
+        assert sb.width() == sb.MAX_W                         # kept sensible
+        edge.mouseDoubleClickEvent(None)                      # reset
+        assert sb.width() == round(FULL_W * 1.2) and ("sidebar_width", 0) in saved
+    finally:
+        t.set_text("", 1.0)
+        sb.retheme()

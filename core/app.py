@@ -998,6 +998,9 @@ class HandsFreeApp(QObject):
             self._cfg.ui.shell = str(value)
         elif key in ("start_page", "start_mode"):
             setattr(self._cfg.ui, key, str(value))
+        elif key == "sidebar_width":
+            value = max(0, int(value))
+            self._cfg.ui.sidebar_width = value
         elif key in ("close_to_tray", "compact_on_call", "compact_on_top"):
             value = bool(value)
             setattr(self._cfg.ui, key, value)
