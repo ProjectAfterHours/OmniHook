@@ -271,7 +271,9 @@ def test_settings_click_to_dial_row(shell, qapp, monkeypatch):
     assert "log out and back in to finish" in page._dial_note.text()
     state["st"] = g.ON
     page._show_dial_ext()
-    assert not page._dial_logout.isVisibleTo(page) and not page._dial_note.isVisibleTo(page)
+    assert not page._dial_logout.isVisibleTo(page) and "Super+Shift+P" in page._dial_note.text()
+    from ui.shell.widgets import palette
+    assert f"color:{palette().success}" in page._dial_note.text()          # "On." in green
     page._dial_btn.click()
     assert page._dial_btn.text() == "Turn on"
     state["st"] = g.UNAVAILABLE

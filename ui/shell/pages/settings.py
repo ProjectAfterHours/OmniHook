@@ -13,7 +13,7 @@ from core.services import desktop
 from core.state import CallPhase, Connection
 from core.version import __version__
 from ui.shell.context import ShellContext
-from ui.shell.widgets import Card, PageHeader, Switch, form_row, hline, label, page_layout
+from ui.shell.widgets import Card, PageHeader, Switch, form_row, hline, label, page_layout, palette
 
 
 def _slider(lo: int, hi: int, value: int) -> QSlider:
@@ -226,10 +226,13 @@ class SettingsPage(QWidget):
                            "loads new extensions when you log in.",
             g.BLOCKED: "GNOME extensions are switched off. Turn them on in the Extensions app, "
                        "then this works.",
+            g.ON: (f'<span style="color:{palette().success}; font-weight:600">On.</span> '
+                   f"Highlight a phone number in any app and press {g.SHORTCUT}."),
             g.OFF: "Adds a small GNOME extension, OmniHook Click to Dial. You'll need to log out "
                    "and back in once after turning it on.",
         }.get(st, ""))
-        self._dial_note.setVisible(st not in (g.UNAVAILABLE, g.ON))
+        self._dial_note.setTextFormat(Qt.TextFormat.RichText if st == g.ON else Qt.TextFormat.PlainText)
+        self._dial_note.setVisible(st != g.UNAVAILABLE)
 
     def _toggle_dial_ext(self):
         from core.services import gnome_dial as g
