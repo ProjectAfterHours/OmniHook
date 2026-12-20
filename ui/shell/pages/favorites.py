@@ -4,7 +4,8 @@ from __future__ import annotations
 from PyQt6.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
-    QFrame, QLayout, QMenu, QScrollArea, QStackedWidget, QVBoxLayout, QWidget, QWidgetItem,
+    QFrame, QLayout, QMenu, QPushButton, QScrollArea, QStackedWidget, QVBoxLayout, QWidget,
+    QWidgetItem,
 )
 
 from core.services import people
@@ -73,7 +74,8 @@ class FlowLayout(QLayout):
 class FavoriteCard(QFrame):
     clicked = pyqtSignal()
 
-    def __init__(self, contact, ctx: ShellContext, parent=None):
+    def __init__(self, contact, ctx: ShellContext, parent=None, number: str = ""):
+        """A contact, or (contact None) a starred number that isn't a contact."""
         super().__init__(parent)
         self.contact = contact
         self.ctx = ctx
@@ -81,15 +83,18 @@ class FavoriteCard(QFrame):
         self.setFixedSize(150, 168)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        self.number = preferred_number(contact, ctx.state.region)
-        name = contact.effective_name or ctx.fmt(self.number)
+        self.number = preferred_number(contact, ctx.state.region) if contact else number
+        name = (contact.effective_name if contact else "") or ctx.fmt(self.number)
         self.setToolTip(f"Call {name}")
         self.setAccessibleName(f"Call {name}")
         v = QVBoxLayout(self)
         v.setContentsMargins(10, 18, 10, 14)
         v.setSpacing(6)
         av = Avatar(72)
-        av.set(contact.effective_name, people.photo_for(contact), contact.phone_uid or name)
+        if contact:
+            av.set(contact.effective_name, people.photo_for(contact), contact.phone_uid or name)
+        else:
+            av.set("", None, self.number)
         v.addWidget(av, 0, Qt.AlignmentFlag.AlignHCenter)
         n = label(name, "title")
         n.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -97,9 +102,17 @@ class FavoriteCard(QFrame):
         fm = n.fontMetrics()
         n.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 130))
         v.addWidget(n)
-        num = label(ctx.fmt(self.number), "caption")
-        num.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        v.addWidget(num)
+        if contact:
+            num = label(ctx.fmt(self.number), "caption")
+            num.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            v.addWidget(num)
+        else:
+            self.add_btn = QPushButton("Add to contacts")
+            self.add_btn.setProperty("kind", "ghost")
+            self.add_btn.setStyleSheet("padding: 2px 8px; font-size: 12px;")
+            self.add_btn.setToolTip("Save this number as a contact in OmniHook")
+            self.add_btn.clicked.connect(lambda: ctx.command("add_contact", self.number))
+            v.addWidget(self.add_btn, 0, Qt.AlignmentFlag.AlignHCenter)
         self.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.customContextMenuRequested.connect(self._menu)
 
@@ -119,8 +132,13 @@ class FavoriteCard(QFrame):
         m.addAction("Call", self.clicked.emit)
         m.addAction("Copy number",
                     lambda: QGuiApplication.clipboard().setText(self.number))
-        m.addAction("Remove from favorites",
-                    lambda: self.ctx.contacts.toggle_favorite(self.contact.id))
+        if self.contact:
+            m.addAction("Remove from favorites",
+                        lambda: self.ctx.contacts.toggle_favorite(self.contact.id))
+        else:
+            m.addAction("Add to contacts…", lambda: self.ctx.command("add_contact", self.number))
+            m.addAction("Remove from favorites",
+                        lambda: self.ctx.contacts.toggle_favorite_number(self.number))
         m.exec(self.mapToGlobal(pos))
 
 
@@ -138,7 +156,7 @@ class FavoritesPage(QWidget):
         self._scroll.setWidget(self._grid_host)
         self._empty = EmptyState(
             "star", "No favorites yet",
-            "Star a contact to keep them here for one-click calling.", "Go to Contacts")
+            "Star a contact, or a number in Recents, to keep it here for one-click calling.", "Go to Contacts")
         self._empty.action.connect(lambda: ctx.command("navigate", "contacts"))
         self._stack.addWidget(self._scroll)
         self._stack.addWidget(self._empty)
@@ -151,9 +169,11 @@ class FavoritesPage(QWidget):
             it = self._flow.takeAt(0)
             if it.widget():
                 it.widget().deleteLater()
+        numbers = self.ctx.contacts.favorite_numbers()      # first: may move some to contacts
         favs = sorted(self.ctx.contacts.favorites(), key=people.sort_key)
-        for c in favs:
-            card = FavoriteCard(c, self.ctx)
+        cards = [FavoriteCard(c, self.ctx) for c in favs] + \
+                [FavoriteCard(None, self.ctx, number=n) for n in numbers]
+        for card in cards:
             card.clicked.connect(lambda card=card: self.ctx.dial(card.number))
             self._flow.addWidget(card)
-        self._stack.setCurrentWidget(self._scroll if favs else self._empty)
+        self._stack.setCurrentWidget(self._scroll if cards else self._empty)

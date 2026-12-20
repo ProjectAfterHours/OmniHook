@@ -41,6 +41,8 @@ class RecentsPage(QWidget):
         self.list = RowList()
         self.list.activated_row.connect(lambda r: r["number"] and ctx.dial(r["number"]))
         self.list.delegate.call_clicked.connect(lambda r: ctx.dial(r["number"]))
+        self.list.delegate.star_clicked.connect(self._star)
+        self.list.delegate.add_clicked.connect(lambda r: ctx.command("add_contact", r["number"]))
         self.list.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.list.customContextMenuRequested.connect(self._menu)
         self._empty = EmptyState("clock", "No calls yet", "Calls you make and receive appear here.")
@@ -85,6 +87,7 @@ class RecentsPage(QWidget):
         missed_only = self._chips.checkedId() == 1
         q = self.search.text().strip().casefold()
         rows, group = [], None
+        contacts = self.ctx.contacts
         for it in self._items:
             d = it.entry.direction
             if missed_only and d != "missed":
@@ -109,6 +112,12 @@ class RecentsPage(QWidget):
                 "photo": people.photo_for(it.contact),
                 "key": (it.contact.phone_uid if it.contact else "") or it.name,
                 "number": it.entry.number, "trailing": it.time_label, "payload": it,
+                # Star anyone, contact or not; a number that isn't a contact
+                # can also be added as one.
+                "star": (bool(it.contact.is_favorite) if it.contact
+                         else contacts.is_favorite_number(it.entry.number))
+                if (it.contact or it.entry.number) else None,
+                "add": not it.contact and bool(it.entry.number),
             })
         self.list.set_rows(rows)
         if rows:
@@ -119,6 +128,13 @@ class RecentsPage(QWidget):
             else:
                 self._empty.set_text("No calls yet", "Calls you make and receive appear here.", "", "clock")
             self._stack.setCurrentWidget(self._empty)
+
+    def _star(self, row: dict):
+        it = row["payload"]
+        if it.contact:
+            self.ctx.contacts.toggle_favorite(it.contact.id)
+        elif row["number"]:
+            self.ctx.contacts.toggle_favorite_number(row["number"])
 
     def _menu(self, pos):
         idx = self.list.indexAt(pos)
@@ -136,4 +152,7 @@ class RecentsPage(QWidget):
             m.addAction("Open contact", lambda: self.ctx.command("open_contact", it.contact.id))
         elif row["number"]:
             m.addAction("Add to contacts…", lambda: self.ctx.command("add_contact", row["number"]))
+        if row.get("star") is not None:
+            m.addAction("Remove from favorites" if row["star"] else "Add to favorites",
+                        lambda: self._star(row))
         m.exec(self.list.viewport().mapToGlobal(pos))

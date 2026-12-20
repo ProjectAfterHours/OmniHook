@@ -5,6 +5,7 @@ Thread-safe: uses a single connection with check_same_thread=False + a lock.
 from __future__ import annotations
 
 import logging
+import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -53,6 +54,13 @@ CREATE TABLE IF NOT EXISTS contact_numbers (
 
 CREATE INDEX IF NOT EXISTS idx_contact_numbers_number
     ON contact_numbers (number_normalized);
+
+-- Favorites that aren't contacts: just a number (starred from Recents).
+CREATE TABLE IF NOT EXISTS favorite_numbers (
+    number_key TEXT PRIMARY KEY,         -- see number_key(): last 10 digits
+    number     TEXT NOT NULL,            -- as it was starred, for calling
+    added_at   TEXT NOT NULL DEFAULT (datetime('now'))
+);
 """
 
 
@@ -235,6 +243,39 @@ class ContactStore:
                 "UPDATE contacts SET is_favorite = ? WHERE id = ?", (new_val, contact_id)
             )
             return bool(new_val)
+
+    # ── favorites that aren't contacts ──
+    @staticmethod
+    def number_key(number: str) -> str:
+        """Same key for +1 330 555 0100 and (330) 555-0100: the last 10 digits."""
+        digits = re.sub(r"\D", "", number or "")
+        return digits[-10:]
+
+    def favorite_numbers(self) -> list[str]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT number FROM favorite_numbers ORDER BY added_at, number").fetchall()
+        return [r["number"] for r in rows]
+
+    def is_favorite_number(self, number: str) -> bool:
+        key = self.number_key(number)
+        if not key:
+            return False
+        with self._lock:
+            return self._conn.execute(
+                "SELECT 1 FROM favorite_numbers WHERE number_key = ?", (key,)).fetchone() is not None
+
+    def set_favorite_number(self, number: str, on: bool) -> None:
+        key = self.number_key(number)
+        if not key:
+            return
+        with self._lock, self._conn:
+            if on:
+                self._conn.execute(
+                    "INSERT OR IGNORE INTO favorite_numbers (number_key, number) VALUES (?, ?)",
+                    (key, number.strip()))
+            else:
+                self._conn.execute("DELETE FROM favorite_numbers WHERE number_key = ?", (key,))
 
     def lookup_by_number(self, number: str) -> Optional[Contact]:
         import logging as _log

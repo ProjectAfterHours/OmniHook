@@ -50,6 +50,30 @@ class ContactService:
         self._changed()
         return fav
 
+    # ── favorites that aren't contacts ──
+    def is_favorite_number(self, number: str) -> bool:
+        return self._store.is_favorite_number(number)
+
+    def toggle_favorite_number(self, number: str) -> bool:
+        on = not self._store.is_favorite_number(number)
+        self._store.set_favorite_number(number, on)
+        self._changed()
+        return on
+
+    def favorite_numbers(self) -> list[str]:
+        """Starred numbers that aren't contacts. One that has since become a
+        contact (added here, or synced from the phone) moves to that contact."""
+        out = []
+        for number in self._store.favorite_numbers():
+            c = self.lookup(number)
+            if c is None:
+                out.append(number)
+                continue
+            if not c.is_favorite and c.id is not None:
+                self._store.toggle_favorite(c.id)
+            self._store.set_favorite_number(number, False)
+        return out
+
     def rename(self, contact_id: int, name: Optional[str]) -> None:
         self._store.rename_contact(contact_id, (name or "").strip() or None)
         self._changed()

@@ -14,7 +14,7 @@ from PyQt6.QtCore import (
     QAbstractListModel, QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal,
 )
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
-from PyQt6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate
+from PyQt6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate, QToolTip
 
 from ui.design import icons
 from ui.shell.widgets import avatar_pixmap, palette
@@ -63,6 +63,7 @@ class RowModel(QAbstractListModel):
 class RowDelegate(QStyledItemDelegate):
     call_clicked = pyqtSignal(dict)
     star_clicked = pyqtSignal(dict)
+    add_clicked = pyqtSignal(dict)       # "add": True rows: Add to contacts
 
     def __init__(self, view: QListView, show_call: bool = True):
         super().__init__(view)
@@ -83,6 +84,13 @@ class RowDelegate(QStyledItemDelegate):
     def _star_rect(self, r: QRect) -> QRect:
         x = r.right() - CALL_BTN - 10 - (34 if self._show_call else 0)
         return QRect(x, r.center().y() - 16, 32, 32)
+
+    def _add_rect(self, r: QRect, row: dict, lit: bool) -> QRect:
+        """Left of the star (which moves left of the call button when lit)."""
+        if row.get("star") is not None:
+            sr = self._star_rect(r) if (self._show_call and lit) else QRect(r.right() - 44, r.center().y() - 16, 32, 32)
+            return QRect(sr.left() - 34, sr.top(), 32, 32)
+        return QRect(r.right() - CALL_BTN - 10 - (34 if self._show_call and lit else 0), r.center().y() - 16, 32, 32)
 
     def paint(self, p: QPainter, option, index):
         row = index.data(RowRole)
@@ -128,6 +136,8 @@ class RowDelegate(QStyledItemDelegate):
         if self._show_call and (hover or selected):
             right_reserved += CALL_BTN + 8
         if row.get("star") is not None:
+            right_reserved += 34
+        if row.get("add") and (hover or selected):
             right_reserved += 34
         trailing = row.get("trailing", "")
         f_small = QFont(option.font)
@@ -180,6 +190,12 @@ class RowDelegate(QStyledItemDelegate):
                                   pal.star if fav else pal.text_muted, 18)
                 p.drawPixmap(sr.left() + 7, sr.top() + 7, ic)
 
+        # add to contacts
+        if row.get("add") and (hover or selected):
+            ar = self._add_rect(r, row, True)
+            ic = icons.pixmap("user-plus", pal.text_muted, 18)
+            p.drawPixmap(ar.left() + 7, ar.top() + 7, ic)
+
         # call button
         if self._show_call and (hover or selected) and row.get("number"):
             cr = self._call_rect(r)
@@ -190,12 +206,35 @@ class RowDelegate(QStyledItemDelegate):
             p.drawPixmap(cr.left() + (CALL_BTN - 16) // 2, cr.top() + (CALL_BTN - 16) // 2, ic)
         p.restore()
 
+    def helpEvent(self, event, view, option, index):
+        """Tooltips for the row's buttons."""
+        row = index.data(RowRole)
+        if row and row["kind"] == "item" and event.type() == QEvent.Type.ToolTip:
+            pos = event.pos()
+            tip = ""
+            if self._show_call and row.get("number") and self._call_rect(option.rect).contains(pos):
+                tip = "Call"
+            elif row.get("add") and self._add_rect(option.rect, row, True).contains(pos):
+                tip = "Add to contacts"
+            elif row.get("star") is not None:
+                sr = self._star_rect(option.rect) if self._show_call else \
+                    QRect(option.rect.right() - 44, option.rect.center().y() - 16, 32, 32)
+                if sr.contains(pos):
+                    tip = "Remove from favorites" if row["star"] else "Add to favorites"
+            if tip:
+                QToolTip.showText(event.globalPos(), tip, view)
+                return True
+        return super().helpEvent(event, view, option, index)
+
     def editorEvent(self, event, model, option, index):
         row = index.data(RowRole)
         if row and row["kind"] == "item" and event.type() == QEvent.Type.MouseButtonRelease:
             pos = event.position().toPoint()
             if self._show_call and row.get("number") and self._call_rect(option.rect).contains(pos):
                 self.call_clicked.emit(row)
+                return True
+            if row.get("add") and self._add_rect(option.rect, row, True).contains(pos):
+                self.add_clicked.emit(row)
                 return True
             if row.get("star") is not None:
                 sr = self._star_rect(option.rect) if self._show_call else \

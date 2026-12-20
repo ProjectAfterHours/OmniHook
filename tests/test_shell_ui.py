@@ -183,6 +183,54 @@ def test_recents_shows_missed_and_clears_badge(shell, qapp):
     assert st.missed_calls == 0
 
 
+def test_favorite_numbers_store(tmp_path):
+    from contacts.store import ContactStore
+    store = ContactStore(tmp_path / "f.db")
+    store.set_favorite_number("(330) 555-0177", True)
+    assert store.is_favorite_number("+1 330-555-0177")         # same number, other format
+    assert store.favorite_numbers() == ["(330) 555-0177"]
+    store.set_favorite_number("+13305550177", True)              # no duplicate
+    assert len(store.favorite_numbers()) == 1
+    store.set_favorite_number("3305550177", False)
+    assert store.favorite_numbers() == [] and not store.is_favorite_number("")
+
+
+def test_recents_star_and_add_for_a_number_that_isnt_a_contact(shell, qapp):
+    w, st, store, rec = shell
+    store.log_call("incoming", "+13305550177", time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()))
+    st.calls_changed.emit()
+    w.navigate("recents")
+    qapp.processEvents()
+    page = w.pages["recents"]
+    row = next(r for r in _items(page) if r["number"] == "+13305550177")
+    assert row["star"] is False and row["add"] is True
+    known = next(r for r in _items(page) if r["title"] == "Alice Anders")
+    assert known["add"] is False and known["star"] is not None
+
+    page.list.delegate.star_clicked.emit(row)                    # star it
+    assert store.is_favorite_number("+13305550177")
+    qapp.processEvents()
+    row = next(r for r in _items(page) if r["number"] == "+13305550177")
+    assert row["star"] is True
+
+    w.navigate("favorites")
+    qapp.processEvents()
+    fav = w.pages["favorites"]
+    from ui.shell.pages.favorites import FavoriteCard
+    cards = [fav._flow.itemAt(i).widget() for i in range(fav._flow.count())]
+    number_cards = [c for c in cards if isinstance(c, FavoriteCard) and c.contact is None]
+    assert [c.number for c in number_cards] == ["+13305550177"]
+    assert number_cards[0].add_btn.text() == "Add to contacts"
+
+    # Added as a contact: the favorite moves to the contact, shown once.
+    w.ctx.contacts.add("Sam Sample", "330-555-0177")
+    qapp.processEvents()
+    cards = [fav._flow.itemAt(i).widget() for i in range(fav._flow.count())]
+    names = [c.contact.effective_name for c in cards if c.contact]
+    assert "Sam Sample" in names and not [c for c in cards if c.contact is None]
+    assert not store.is_favorite_number("+13305550177")
+
+
 # ── Dialer ───────────────────────────────────────────────────────────────────
 
 def test_dialer_formats_and_calls(shell, qapp):
