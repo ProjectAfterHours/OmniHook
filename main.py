@@ -212,6 +212,12 @@ def main():
             log.info("Rename to OmniHook: launcher and login entries updated")
     except Exception:
         log.exception("Could not update the launcher after the rename")
+    try:                       # click-to-dial extension: new files after an update
+        from core.services import gnome_dial
+        if gnome_dial.refresh_if_installed():
+            log.info("Click to dial: extension updated (GNOME loads it at the next login)")
+    except Exception:
+        log.exception("Could not update the click-to-dial extension")
 
     from core.app import HandsFreeApp
     app = HandsFreeApp(qt_app)

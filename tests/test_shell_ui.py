@@ -255,6 +255,30 @@ def test_settings_phone_links_row(shell, qapp, monkeypatch):
     assert made and not page._links_btn.isVisibleTo(page) and "opens it in the" in page._links_note.text()
 
 
+def test_settings_click_to_dial_row(shell, qapp, monkeypatch):
+    from core.services import gnome_dial as g
+    w, *_ = shell
+    page = w.pages["settings"]
+    state = {"st": g.OFF}
+    monkeypatch.setattr(g, "status", lambda *a, **k: state["st"])
+    monkeypatch.setattr(g, "install", lambda *a, **k: state.update(st=g.NEEDS_LOGIN) or g.NEEDS_LOGIN)
+    monkeypatch.setattr(g, "remove", lambda *a, **k: state.update(st=g.OFF) or g.OFF)
+    page._show_dial_ext()
+    assert page._dial_btn.text() == "Turn on" and not page._dial_logout.isVisibleTo(page)
+    assert "log out and back in once" in page._dial_note.text()
+    page._dial_btn.click()
+    assert page._dial_btn.text() == "Remove" and page._dial_logout.isVisibleTo(page)
+    assert "log out and back in to finish" in page._dial_note.text()
+    state["st"] = g.ON
+    page._show_dial_ext()
+    assert not page._dial_logout.isVisibleTo(page) and "Super+Shift+P" in page._dial_note.text()
+    page._dial_btn.click()
+    assert page._dial_btn.text() == "Turn on"
+    state["st"] = g.UNAVAILABLE
+    page._show_dial_ext()
+    assert not page._dial_row.isVisibleTo(page)
+
+
 # ── Dialer ───────────────────────────────────────────────────────────────────
 
 def test_dialer_formats_and_calls(shell, qapp):

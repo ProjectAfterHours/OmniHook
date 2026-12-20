@@ -51,6 +51,10 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 - **Click to dial:** click a phone number on a web page or in another app
   (`tel:` links) and it opens in the Dialer, ready to call. Turn it on in
   Settings › Calling › Phone links; your browser may ask once which app to use.
+- **Click to dial in any app** (GNOME): highlight a phone number anywhere, even
+  plain text on a web page, and press Super+Shift+P to open it in the Dialer.
+  Turn it on in Settings › Calling; it adds a small GNOME extension, so log out
+  and back in once afterwards.
 
 ### Contacts
 - **Synced from your phone** over Bluetooth (PBAP), with pictures that follow

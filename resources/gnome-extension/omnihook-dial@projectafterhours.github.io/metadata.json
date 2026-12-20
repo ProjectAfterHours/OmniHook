@@ -1,0 +1,9 @@
+{
+  "uuid": "omnihook-dial@projectafterhours.github.io",
+  "name": "OmniHook Click to Dial",
+  "description": "Highlight a phone number in any app and press Super+Shift+P to open it in OmniHook's Dialer, ready to call. Installed and removed from OmniHook's Settings.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "url": "https://github.com/ProjectAfterHours/OmniHook",
+  "version-name": "1.0",
+  "settings-schema": "org.gnome.shell.extensions.omnihook-dial"
+}

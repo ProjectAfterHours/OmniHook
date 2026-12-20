@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<schemalist>
+  <schema id="org.gnome.shell.extensions.omnihook-dial"
+          path="/org/gnome/shell/extensions/omnihook-dial/">
+    <key name="dial-selection" type="as">
+      <default><![CDATA[['<Super><Shift>p']]]></default>
+      <summary>Open the highlighted phone number in OmniHook</summary>
+    </key>
+  </schema>
+</schemalist>
