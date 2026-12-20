@@ -202,7 +202,8 @@ Optional, and separate from calls. OmniHook opens
 window. The **Phone screen** page lists each step and turns it green as it's
 done:
 
-1. Install the tools once: `sudo apt install scrcpy adb`
+1. scrcpy and adb come with OmniHook (apt installs recommended packages). If
+   they were skipped, install them once: `sudo apt install scrcpy adb`
 2. Plug the phone into the computer with a USB cable that carries data.
 3. On the phone, turn on USB debugging: Settings › About phone › tap
    **Build number** 7 times, then Settings › System › Developer options ›
