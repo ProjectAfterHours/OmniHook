@@ -224,11 +224,23 @@ class MessagesPage(QWidget):
         v.addLayout(self.body, 1)
         self.intro = self._intro()
         self.body.addWidget(self.intro)
+        # Shown instead of Google's page until the conversation list is there:
+        # while it starts, Google's page briefly shows its pairing screen and
+        # reloads, which looks like a flash.
+        self.loading = label("Loading your messages…", "muted")
+        self.loading.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.loading.hide()
+        self.body.addWidget(self.loading, 1)
+        self._ready_poll = QTimer(self, interval=250)
+        self._ready_poll.timeout.connect(self._check_ready)
+        self._ready_waited = 0
         self._peer_timer = QTimer(self, singleShot=True, interval=700)
         self._peer_timer.timeout.connect(self._read_peer)
         ctx.state.set("messages_on", HAVE_WEB and enabled())
         ctx.state.changed.connect(self._on_state)
         if HAVE_WEB and enabled():
+            self.intro.hide()                  # already set up: no set-up card
+            self.loading.show()
             # Loads in the background for notifications, but only once the phone
             # has connected: loading it during the handshake can drop the phone.
             from core.services.startup import after_phone_connects
@@ -307,10 +319,32 @@ class MessagesPage(QWidget):
         self.view = QWebEngineView()
         self.view.setPage(self.page)
         self.intro.hide()
+        self.loading.show()
+        self.view.hide()
         self.body.addWidget(self.view, 1)
         self.more.show()
         self.view.load(QUrl(HOME))
+        self._ready_waited = 0
+        self._ready_poll.start()
         logger.info("Messages: Google Messages for Web loading")
+
+    READY_JS = "!!document.querySelector('mws-conversations-list')"
+    PAIRING_SHOWN_AFTER_MS = 8000     # not paired (or Google changed): show the page anyway
+
+    def _check_ready(self):
+        self._ready_waited += self._ready_poll.interval()
+        if self._ready_waited >= self.PAIRING_SHOWN_AFTER_MS:
+            self._reveal()
+            return
+        if self.page is not None:
+            self.page.runJavaScript(self.READY_JS, lambda ok: ok and self._reveal())
+
+    def _reveal(self):
+        self._ready_poll.stop()
+        if self.view is not None and not self.view.isVisible():
+            self.loading.hide()
+            self.view.show()
+            logger.info("Messages: shown after %.1f s", self._ready_waited / 1000)
 
     def _permission(self, perm):
         # Notifications only; Google's page doesn't get the camera, mic or location.
@@ -482,6 +516,8 @@ class MessagesPage(QWidget):
             self.page.deleteLater()
             self.view = self.page = None
         self.profile = None
+        self._ready_poll.stop()
+        self.loading.hide()
         self.intro.show()
         self.more.hide()
         self.call_btn.hide()

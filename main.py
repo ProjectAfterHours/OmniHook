@@ -156,6 +156,12 @@ def main():
     _QGA.setHighDpiScaleFactorRoundingPolicy(_Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     try:                       # Qt's web view (Messages) must load before the app starts
         from PyQt6 import QtWebEngineWidgets  # noqa: F401
+        from core.config import load_pref
+        if load_pref("messages_enabled", False):
+            # Draw windows with the GPU from the start. Otherwise Qt rebuilds
+            # the whole window when Messages' web view first appears in it,
+            # and the window blinks.
+            os.environ.setdefault("QT_WIDGETS_RHI", "1")
     except Exception:
         pass
     qt_app = QApplication(sys.argv)
