@@ -529,6 +529,14 @@ class ShellWindow(QWidget):
     # "active"): reopening it then is just a flicker, so it's only raised.
     JUST_SHOWN_S = 1.5
 
+    def prefill_dialer(self, number: str):
+        """Put a number in the Dialer (a clicked phone link); the user presses Call."""
+        if self.mode == "compact" and self.compact.isVisible():
+            self.show_full()
+        self.navigate("dialer")
+        self.pages["dialer"].set_number(number)
+        self.pages["dialer"].focus_field()
+
     def bring_forward(self, win):
         import time
         just_shown = time.monotonic() - getattr(win, "_shown_at", -1e9) < self.JUST_SHOWN_S

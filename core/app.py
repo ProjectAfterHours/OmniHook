@@ -113,6 +113,15 @@ class HandsFreeApp(QObject):
         self._window.raise_()
         self._window.activateWindow()
 
+    def open_number(self, number: str):
+        """A phone link: show the window with the number in the Dialer, ready to call."""
+        if not number:
+            return
+        logger.info("Phone link: opening the Dialer")
+        self.show_window()
+        if hasattr(self._window, "prefill_dialer"):
+            self._window.prefill_dialer(number)
+
     def start(self, show_window: Optional[bool] = None):
         """Called after Qt app is set up. Starts all background services.
 

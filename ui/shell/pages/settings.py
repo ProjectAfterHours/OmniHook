@@ -154,7 +154,31 @@ class SettingsPage(QWidget):
         self._mute_notif.toggled.connect(lambda on: self.ctx.command("notifications_muted", on))
         c.body.addWidget(form_row("Silence incoming calls", self._mute_notif,
                                   "Calls still show, but OmniHook won't ring"))
+        c.body.addWidget(hline())
+        # Phone links (tel:) clicked in a browser or another app.
+        self._links_btn = QPushButton("Open them in OmniHook")
+        self._links_btn.clicked.connect(self._make_links_default)
+        self._links_row = form_row("Phone links", self._links_btn, "")
+        c.body.addWidget(self._links_row)
+        self._links_note = label("", "caption", wrap=True)
+        c.body.addWidget(self._links_note)
         self._col.addWidget(c)
+        self._show_links()
+
+    def _show_links(self):
+        from core.services import tel
+        on = tel.is_default()
+        self._links_btn.setVisible(not on)
+        self._links_note.setText(
+            "Clicking a phone number in Firefox, Chrome, Brave or another app opens it in the "
+            "Dialer, ready to call." if on else
+            "Clicking a phone number in a browser or another app can open it in OmniHook's "
+            "Dialer, ready to call. Your browser may ask once which app to use.")
+
+    def _make_links_default(self):
+        from core.services import tel
+        tel.make_default()
+        self._show_links()
 
     def _on_region(self, idx: int):
         code = self._region.itemData(idx)
@@ -424,6 +448,7 @@ class SettingsPage(QWidget):
     def showEvent(self, e):
         super().showEvent(e)
         self.reload_audio_devices()
+        self._show_links()
 
     def hideEvent(self, e):
         self._mic_btn.setChecked(False)

@@ -36,6 +36,8 @@ def parse_args():
                         help="Start in the background (tray) without showing the window")
     parser.add_argument("--ui", choices=["classic", "next"], default=None,
                         help="Interface to use (default: [ui] shell in config.toml)")
+    parser.add_argument("link", nargs="?", default="",
+                        help="A phone link (tel:…) to open in the Dialer")
     parser.add_argument(
         "--log-file",
         default=None,
@@ -194,6 +196,9 @@ def main():
         log.info("OmniHook is already running — asking it to show its window")
         from core.single_instance import show_message
         instance.send(show_message())
+        from core.services.tel import number_from
+        if number_from(args.link):
+            instance.send("tel " + number_from(args.link))
         sys.exit(0)
 
     if args.ui:
@@ -212,9 +217,15 @@ def main():
     app = HandsFreeApp(qt_app)
     from core.single_instance import take_show
     instance.message.connect(lambda msg: take_show(msg) and app.show_window())
+    # A phone link clicked while OmniHook is running: the number, into the Dialer.
+    instance.message.connect(lambda msg: msg.startswith("tel ") and app.open_number(msg[4:].strip()))
     # The new interface opens its window when launched from the app grid;
     # --minimised (used by "Launch at login") always starts in the background.
     app.start(show_window=False if args.minimised else (True if app.uses_next_ui else None))
+    from core.services.tel import number_from
+    if number_from(args.link):                    # started by a phone link
+        from PyQt6.QtCore import QTimer
+        QTimer.singleShot(300, lambda: app.open_number(number_from(args.link)))
 
     sys.exit(qt_app.exec())
 

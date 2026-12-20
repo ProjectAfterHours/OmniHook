@@ -48,6 +48,9 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 - **Your own country:** set your region and numbers typed without a `+` code
   are dialed correctly. No hard-coded country code.
 - **Vanity numbers:** 1-800-FLOWERS works; letters become digits.
+- **Click to dial:** click a phone number on a web page or in another app
+  (`tel:` links) and it opens in the Dialer, ready to call. Turn it on in
+  Settings › Calling › Phone links; your browser may ask once which app to use.
 
 ### Contacts
 - **Synced from your phone** over Bluetooth (PBAP), with pictures that follow
@@ -55,6 +58,8 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 - **Every number** a contact has, not just the first, with a default number
   per contact.
 - **Favorites** for one-click calling, and **Recents** for your call history.
+  Star any number in Recents, even one that isn't a contact, and add it as a
+  contact from there or from its Favorites card.
 - **Export** your contacts as a Google Contacts CSV file.
 
 ### Messages

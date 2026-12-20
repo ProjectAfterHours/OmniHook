@@ -231,6 +231,30 @@ def test_recents_star_and_add_for_a_number_that_isnt_a_contact(shell, qapp):
     assert not store.is_favorite_number("+13305550177")
 
 
+def test_phone_link_fills_the_dialer(shell, qapp, monkeypatch):
+    w, st, store, rec = shell
+    w.navigate("recents")
+    w.prefill_dialer("+13305550100")
+    qapp.processEvents()
+    assert "".join(ch for ch in w.pages["dialer"].field.text() if ch.isdigit()) == "13305550100"
+    assert w.stack.currentWidget() is w.pages["dialer"]
+    assert not rec.get("dial_requested")                 # filled in, not dialled
+
+
+def test_settings_phone_links_row(shell, qapp, monkeypatch):
+    from core.services import tel
+    w, *_ = shell
+    page = w.pages["settings"]
+    monkeypatch.setattr(tel, "is_default", lambda run=None: False)
+    page._show_links()
+    assert page._links_btn.isVisibleTo(page) and "may ask once" in page._links_note.text()
+    made = []
+    monkeypatch.setattr(tel, "make_default", lambda run=None: made.append(1) or True)
+    monkeypatch.setattr(tel, "is_default", lambda run=None: bool(made))
+    page._links_btn.click()
+    assert made and not page._links_btn.isVisibleTo(page) and "opens it in the" in page._links_note.text()
+
+
 # ── Dialer ───────────────────────────────────────────────────────────────────
 
 def test_dialer_formats_and_calls(shell, qapp):
