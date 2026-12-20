@@ -154,8 +154,10 @@ class SettingsPage(QWidget):
         self._mute_notif.toggled.connect(lambda on: self.ctx.command("notifications_muted", on))
         c.body.addWidget(form_row("Silence incoming calls", self._mute_notif,
                                   "Calls still show, but OmniHook won't ring"))
-        c.body.addWidget(hline())
-        # Phone links (tel:) clicked in a browser or another app.
+        self._links_line = hline()
+        c.body.addWidget(self._links_line)
+        # Phone links (tel:) clicked in a browser or another app. Only shown
+        # when another app has taken them over: otherwise there's nothing to do.
         self._links_btn = QPushButton("Open them in OmniHook")
         self._links_btn.clicked.connect(self._make_links_default)
         self._links_row = form_row("Phone links", self._links_btn, "")
@@ -189,6 +191,8 @@ class SettingsPage(QWidget):
     def _show_links(self):
         from core.services import tel
         on = tel.is_default()
+        for w in (self._links_line, self._links_row, self._links_note):
+            w.setVisible(not on)
         self._links_btn.setVisible(not on)
         self._links_note.setText(
             "Clicking a phone number in Firefox, Chrome, Brave or another app opens it in the "
@@ -222,11 +226,10 @@ class SettingsPage(QWidget):
                            "loads new extensions when you log in.",
             g.BLOCKED: "GNOME extensions are switched off. Turn them on in the Extensions app, "
                        "then this works.",
-            g.ON: f"On. Highlight a phone number in any app and press {g.SHORTCUT}.",
             g.OFF: "Adds a small GNOME extension, OmniHook Click to Dial. You'll need to log out "
                    "and back in once after turning it on.",
         }.get(st, ""))
-        self._dial_note.setVisible(st != g.UNAVAILABLE)
+        self._dial_note.setVisible(st not in (g.UNAVAILABLE, g.ON))
 
     def _toggle_dial_ext(self):
         from core.services import gnome_dial as g

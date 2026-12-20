@@ -252,7 +252,7 @@ def test_settings_phone_links_row(shell, qapp, monkeypatch):
     monkeypatch.setattr(tel, "make_default", lambda run=None: made.append(1) or True)
     monkeypatch.setattr(tel, "is_default", lambda run=None: bool(made))
     page._links_btn.click()
-    assert made and not page._links_btn.isVisibleTo(page) and "opens it in the" in page._links_note.text()
+    assert made and not page._links_row.isVisibleTo(page) and not page._links_note.isVisibleTo(page)
 
 
 def test_settings_click_to_dial_row(shell, qapp, monkeypatch):
@@ -271,7 +271,7 @@ def test_settings_click_to_dial_row(shell, qapp, monkeypatch):
     assert "log out and back in to finish" in page._dial_note.text()
     state["st"] = g.ON
     page._show_dial_ext()
-    assert not page._dial_logout.isVisibleTo(page) and "Super+Shift+P" in page._dial_note.text()
+    assert not page._dial_logout.isVisibleTo(page) and not page._dial_note.isVisibleTo(page)
     page._dial_btn.click()
     assert page._dial_btn.text() == "Turn on"
     state["st"] = g.UNAVAILABLE
