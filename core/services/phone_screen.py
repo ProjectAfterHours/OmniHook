@@ -212,6 +212,7 @@ class PhoneScreen(QObject):
     _switched = pyqtSignal(str, str)        # address, error
 
     RETRY_WIFI_S = 20                       # how often to try the remembered address
+    SWITCH_GRACE_S = 10                     # the phone drops off USB for a moment as it switches
 
     def __init__(self, checker: Callable[..., Status] = check, parent=None,
                  store=None, switcher: Callable = switch_to_wifi,
@@ -222,6 +223,8 @@ class PhoneScreen(QObject):
         self._switcher = switcher
         self._unswitcher = unswitcher
         self._last_try = 0.0
+        self._switched_at = 0.0
+        self._out_count = 0
         self._switched.connect(self._on_switched)
         self.status = Status()
         self._open_after_check = False
@@ -287,6 +290,8 @@ class PhoneScreen(QObject):
             self._settings().setValue("phone_screen/wifi", addr)
             self._settings().setValue("phone_screen/unplugged", False)
             logger.info("Phone screen: switched to Wi-Fi")
+            import time
+            self._switched_at, self._out_count = time.monotonic(), 0
             self.status.error = ""
             self.status.message = "On Wi-Fi now. You can unplug the cable."
         else:
@@ -324,10 +329,14 @@ class PhoneScreen(QObject):
         if addr:
             store = self._settings()
             unplugged = store.value("phone_screen/unplugged", False, type=bool)
-            if not st.plugged and not unplugged:
+            import time
+            settling = time.monotonic() - self._switched_at < self.SWITCH_GRACE_S
+            self._out_count = 0 if (st.plugged or settling) else self._out_count + 1
+            if self._out_count >= 2 and not unplugged:
                 # The cable has come out since the switch: from now on, plugging
-                # it back in means "back to USB". Go by the USB device itself, not
-                # adb: adb's USB link blips while the phone switches to Wi-Fi.
+                # it back in means "back to USB". Go by the USB device itself, and
+                # only once it has stayed gone: the phone drops off USB for about
+                # a second while it switches to Wi-Fi.
                 store.setValue("phone_screen/unplugged", True)
             elif usb_ready and unplugged:
                 # Plugged back in: turn Wi-Fi debugging off to save the battery.

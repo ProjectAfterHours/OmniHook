@@ -225,13 +225,17 @@ def test_wifi_round_trip_turns_off_when_plugged_back_in(qapp):
     assert p.wifi_btn.isVisibleTo(p) and not p.usb_btn.isVisibleTo(p)
 
     p.wifi_btn.click()                                   # still plugged in
-    now["out"] = ADB_WIFI                                # adb's USB link blips while switching
+    now.update(out=ADB_WIFI, vendors=set())              # the phone drops off USB while switching
     assert wait(qapp, lambda: store.get("phone_screen/wifi") == "192.168.1.50:5555"
                 and not screen._busy)
-    now["out"] = ADB_BOTH                                # ...and comes back: not a re-plug
+    for _ in range(2):
+        screen.refresh()
+        assert wait(qapp, lambda: not screen._busy)
+    now.update(out=ADB_BOTH, vendors={"18d1"})           # ...and comes back: not a re-plug
     screen.refresh()
     assert wait(qapp, lambda: not screen._busy)
     assert unswitched == []
+    screen._switched_at = 0.0                            # long after the switch
     assert wait(qapp, lambda: store.get("phone_screen/wifi") == "192.168.1.50:5555"
                 and "unplug the cable" in p.subline.text())
     assert not p.wifi_btn.isVisibleTo(p) and p.usb_btn.isVisibleTo(p)
@@ -239,7 +243,9 @@ def test_wifi_round_trip_turns_off_when_plugged_back_in(qapp):
     assert wait(qapp, lambda: not screen._busy)
     assert unswitched == [] and store.get("phone_screen/wifi")
 
-    now.update(out=ADB_WIFI, vendors=set())              # cable out
+    now.update(out=ADB_WIFI, vendors=set())              # cable out (seen twice)
+    screen.refresh()
+    assert wait(qapp, lambda: not screen._busy)
     screen.refresh()
     assert wait(qapp, lambda: p.headline.text() == "Ready: Pixel 10 Pro over Wi-Fi")
 
