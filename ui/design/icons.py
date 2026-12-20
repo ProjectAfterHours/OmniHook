@@ -88,6 +88,13 @@ PATHS: dict[str, str] = {
                 '<circle cx="10.5" cy="7.3" r="1" fill="currentColor"/>'
                 '<circle cx="15" cy="7.8" r="1" fill="currentColor"/>'),
     "screen": '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M10.5 18.5h3"/>',
+    "usb": ('<path d="M12 21V4.5"/><path d="M9.5 7 12 3.5 14.5 7z" fill="currentColor"/>'
+            '<path d="M12 17.5 7 14.5V11"/><circle cx="7" cy="10" r="1.5" fill="currentColor"/>'
+            '<path d="M12 15 17 12V9"/><rect x="15.6" y="7" width="2.8" height="2.8" fill="currentColor"/>'
+            '<circle cx="12" cy="19.5" r="1.8" fill="currentColor"/>'),
+    "wifi": ('<path d="M2.5 9a14 14 0 0 1 19 0"/><path d="M5.8 12.5a9.2 9.2 0 0 1 12.4 0"/>'
+             '<path d="M9.1 16a4.4 4.4 0 0 1 5.8 0"/>'
+             '<circle cx="12" cy="19.3" r="1.3" fill="currentColor" stroke="none"/>'),
     "message": '<path d="M4 5.5h16v11H9l-5 4z"/>',
     "dot": '<circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/>',
     "app": (f'<rect x="2.5" y="2.5" width="19" height="19" rx="5.5" fill="currentColor" stroke="none"/>'

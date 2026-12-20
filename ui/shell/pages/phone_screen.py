@@ -10,12 +10,15 @@ from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import (
-    QApplication, QHBoxLayout, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QApplication, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
 )
 
 from core.services import phone_screen as ps
 from ui.shell.context import ShellContext
-from ui.shell.widgets import Card, PageHeader, StatusDot, clear_layout, label, page_layout
+from ui.design import icons
+from ui.shell.widgets import (
+    Card, PageHeader, StatusDot, clear_layout, label, page_layout, palette,
+)
 
 STEPS = [
     ("tools", "scrcpy and adb installed",
@@ -55,7 +58,16 @@ class PhoneScreenPage(QWidget):
         self.summary = Card()
         self.headline = label("", "title")
         self.subline = label("", "muted", wrap=True)
-        self.summary.body.addWidget(self.headline)
+        # A USB or Wi-Fi symbol beside the headline says how the phone is connected.
+        self.link_icon = QLabel()
+        self.link_icon.setFixedSize(22, 22)
+        self.link_icon.setVisible(False)
+        self.link = ""
+        top = QHBoxLayout()
+        top.setSpacing(8)
+        top.addWidget(self.link_icon, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.headline, 1)
+        self.summary.body.addLayout(top)
         self.summary.body.addWidget(self.subline)
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
@@ -147,6 +159,12 @@ class PhoneScreenPage(QWidget):
             self.headline.setText("One step to go" if left == 1 else f"{left} steps to go")
             self.subline.setText(st.error or "Show your phone's screen on this computer over a "
                                  "USB cable. Work through the steps below, top to bottom.")
+        connected = st.state in (ps.READY, ps.OPEN) and not st.busy
+        self.link = ("wifi" if st.wifi else "usb") if connected else ""
+        self.link_icon.setVisible(bool(self.link))
+        if self.link:
+            self.link_icon.setPixmap(icons.pixmap(self.link, palette().accent, 22))
+            self.link_icon.setToolTip("Connected over Wi-Fi" if st.wifi else "Connected by USB cable")
         # Only offered once every step is green (a disabled primary button
         # still looks clickable).
         idle = not st.busy

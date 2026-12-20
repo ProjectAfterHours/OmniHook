@@ -223,6 +223,7 @@ def test_wifi_round_trip_turns_off_when_plugged_back_in(qapp):
     screen.refresh()
     assert wait(qapp, lambda: screen.status.state == ps.READY)
     assert p.wifi_btn.isVisibleTo(p) and not p.usb_btn.isVisibleTo(p)
+    assert p.link == "usb" and p.link_icon.isVisibleTo(p)
 
     p.wifi_btn.click()                                   # still plugged in
     now.update(out=ADB_WIFI, vendors=set())              # the phone drops off USB while switching
@@ -248,6 +249,7 @@ def test_wifi_round_trip_turns_off_when_plugged_back_in(qapp):
     assert wait(qapp, lambda: not screen._busy)
     screen.refresh()
     assert wait(qapp, lambda: p.headline.text() == "Ready: Pixel 10 Pro over Wi-Fi")
+    assert p.link == "wifi" and p.link_icon.isVisibleTo(p)
 
     now.update(out=ADB_BOTH, vendors={"18d1"})           # cable back in
     screen.refresh()
