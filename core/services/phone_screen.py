@@ -324,9 +324,10 @@ class PhoneScreen(QObject):
         if addr:
             store = self._settings()
             unplugged = store.value("phone_screen/unplugged", False, type=bool)
-            if not usb_ready and not unplugged:
+            if not st.plugged and not unplugged:
                 # The cable has come out since the switch: from now on, plugging
-                # it back in means "back to USB".
+                # it back in means "back to USB". Go by the USB device itself, not
+                # adb: adb's USB link blips while the phone switches to Wi-Fi.
                 store.setValue("phone_screen/unplugged", True)
             elif usb_ready and unplugged:
                 # Plugged back in: turn Wi-Fi debugging off to save the battery.
