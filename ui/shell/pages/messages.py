@@ -12,6 +12,7 @@ sent over Bluetooth, and no message text is written to the log.
 """
 from __future__ import annotations
 
+import json
 import logging
 import re
 import shutil
@@ -34,7 +35,9 @@ _INSIDE = ("messages.google.com", "accounts.google.com", "accounts.youtube.com",
 _UNREAD = re.compile(r"^\((\d+)\)")
 
 try:                                         # Qt's web view (python3-pyqt6.qtwebengine)
-    from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEnginePermission, QWebEngineProfile
+    from PyQt6.QtWebEngineCore import (
+        QWebEnginePage, QWebEnginePermission, QWebEngineProfile, QWebEngineScript,
+    )
     from PyQt6.QtWebEngineWidgets import QWebEngineView
     HAVE_WEB = True
 except Exception:                            # pragma: no cover - not installed
@@ -86,6 +89,54 @@ _BLOCKED_FONT = "notocoloremoji"
 def blocks(url: str) -> bool:
     u = url.lower()
     return _BLOCKED_FONT in u.replace("+", "").replace("%20", "").replace("_", "")
+
+
+# Easier reading: Google's page sets names in Google Sans but the messages
+# in Roboto at 14 px. By default the messages, reply previews, the box you
+# type in and the conversation list all use the names' font, a touch bigger.
+# Settings › Messages text changes the font and size. Icons keep their own font.
+DEFAULT_FONT = "Google Sans"
+DEFAULT_SIZE = 16
+SIZES = (13, 20)
+_NOT_ICON = ':not(mws-icon):not(mat-icon):not([class*="icon"])'
+
+
+def text_prefs() -> tuple[str, int]:
+    """The chosen Messages font and size (px), from prefs.json."""
+    font = str(load_pref("messages_font", DEFAULT_FONT) or DEFAULT_FONT)
+    try:
+        size = int(load_pref("messages_font_size", DEFAULT_SIZE))
+    except (TypeError, ValueError):
+        size = DEFAULT_SIZE
+    return font, min(max(size, SIZES[0]), SIZES[1])
+
+
+def reading_css(font: str = DEFAULT_FONT, size: int = DEFAULT_SIZE) -> str:
+    family = '"%s"' % (re.sub(r"[^\w .-]", "", font).strip() or DEFAULT_FONT)
+    areas = ("mws-messages-list", "mws-message-compose", "mws-conversations-list")
+    every = ", ".join(f"{a}, {a} *{_NOT_ICON}" for a in areas)
+    return (
+        f"{every} {{ font-family: {family}, Roboto, arial, sans-serif, \"Noto Color Emoji\" !important; }} "
+        "mws-messages-list .text-msg-content, mws-messages-list .replied-to-message-content, "
+        "mws-message-compose .input, mws-conversations-list .conversation-name "
+        f"{{ font-size: {size}px !important; line-height: {size + 6}px !important; }} "
+        "mws-conversations-list mws-conversation-snippet, mws-conversations-list mws-conversation-snippet * "
+        f"{{ font-size: {size - 1}px !important; line-height: {size + 5}px !important; }}"
+    )
+
+
+READING_CSS = reading_css()
+_READING_JS = """
+(function () {
+  var s = document.getElementById('omnihook-reading');
+  if (!s) {
+    s = document.createElement('style');
+    s.id = 'omnihook-reading';
+    (document.head || document.documentElement).appendChild(s);
+  }
+  s.textContent = %s;
+})();
+"""
 
 
 # Opens the conversation whose name is given, from Google's conversation list.
@@ -176,11 +227,33 @@ class MessagesPage(QWidget):
         self._peer_timer = QTimer(self, singleShot=True, interval=700)
         self._peer_timer.timeout.connect(self._read_peer)
         ctx.state.set("messages_on", HAVE_WEB and enabled())
+        ctx.state.changed.connect(self._on_state)
         if HAVE_WEB and enabled():
             # Loads in the background for notifications, but only once the phone
             # has connected: loading it during the handshake can drop the phone.
             from core.services.startup import after_phone_connects
             after_phone_connects(ctx.state, self.start, self, name="Messages")
+
+    # ── text font and size (Settings › Messages text) ─────────────────────────
+    def _on_state(self, name: str):
+        if name == "messages_text" and self.ctx.state.messages_text:
+            self._apply_text(*self.ctx.state.messages_text)
+
+    def _apply_text(self, font: str, size: int):
+        """Use this font and size now, and on every later load of the page."""
+        if self.page is None:
+            return
+        js = _READING_JS % json.dumps(reading_css(font, size))
+        scripts = self.page.scripts()
+        for old in scripts.find("omnihook-reading"):
+            scripts.remove(old)
+        sc = QWebEngineScript()
+        sc.setName("omnihook-reading")
+        sc.setSourceCode(js)
+        sc.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady)
+        sc.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld)
+        scripts.insert(sc)
+        self.page.runJavaScript(js, QWebEngineScript.ScriptWorldId.ApplicationWorld)
 
     # ── set up ────────────────────────────────────────────────────────────────
     def _intro(self) -> QWidget:
@@ -227,6 +300,7 @@ class MessagesPage(QWidget):
         self._font_block = _FontBlock(self)
         self.profile.setUrlRequestInterceptor(self._font_block)
         self.page = _Page(self.profile, self)
+        self._apply_text(*text_prefs())
         self.page.permissionRequested.connect(self._permission)
         self.page.titleChanged.connect(self._on_title)
         self.page.urlChanged.connect(lambda _u: self._peer_timer.start())

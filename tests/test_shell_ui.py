@@ -1188,6 +1188,64 @@ def test_messages_links_stay_inside_or_open_outside():
     assert not inside(QUrl("http://messages.google.com/"))
 
 
+def test_messages_conversation_uses_the_name_font_bigger():
+    from ui.shell.pages.messages import READING_CSS
+    assert '"Google Sans"' in READING_CSS and "16px" in READING_CSS
+    assert ".text-msg-content" in READING_CSS and "mws-message-compose .input" in READING_CSS
+    assert ":not(mws-icon)" in READING_CSS               # icons keep their own font
+    assert "mws-conversations-list .conversation-name" in READING_CSS
+
+
+def test_messages_text_css_follows_font_and_size():
+    from ui.shell.pages.messages import reading_css
+    css = reading_css("Ubuntu", 18)
+    assert '"Ubuntu", Roboto' in css
+    assert "font-size: 18px" in css and "line-height: 24px" in css
+    assert "font-size: 17px" in css                      # list previews one size smaller
+    bad = reading_css('Evil"; } body { x', 16)              # a name can't break out of the rule
+    assert '"Evil  body  x"' in bad and bad.count("{") == bad.count("}") == 3
+
+
+def test_messages_text_prefs_are_clamped(monkeypatch):
+    import ui.shell.pages.messages as m
+    prefs = {"messages_font": "Ubuntu", "messages_font_size": 99}
+    monkeypatch.setattr(m, "load_pref", lambda k, d=None: prefs.get(k, d))
+    assert m.text_prefs() == ("Ubuntu", 20)
+    prefs.clear()
+    assert m.text_prefs() == ("Google Sans", 16)
+
+
+def test_settings_messages_text_card(qapp, monkeypatch):
+    import ui.shell.pages.messages as m
+    import ui.shell.pages.messages_text_card as card
+    from core.state import AppState
+    saved = {}
+    monkeypatch.setattr(m, "load_pref", lambda k, d=None: d)
+    monkeypatch.setattr(card, "save_pref", lambda k, v: saved.__setitem__(k, v))
+
+    class Ctx:
+        state = AppState()
+    c = card.MessagesTextCard(Ctx())
+    assert c.choice() == ("Google Sans", 16) and not c.reset_btn.isEnabled()
+    assert c.font_box.itemData(1) == "Roboto"
+    assert c.note.isVisibleTo(c) == ("Google Sans" not in card.QFontDatabase.families())
+
+    c.size_slider.setValue(18)
+    assert Ctx.state.messages_text == ("Google Sans", 18) and c.size_lbl.text() == "18 px"
+    assert "font-size: 18px" in c.s_in.styleSheet() and "font-size: 17px" in c.s_snip.styleSheet()
+    c.font_box.setCurrentIndex(1)
+    assert Ctx.state.messages_text == ("Roboto", 18) and c.reset_btn.isEnabled()
+    c._save.timeout.emit()
+    assert saved == {"messages_font": "Roboto", "messages_font_size": 18}
+    c.reset()
+    assert Ctx.state.messages_text == ("Google Sans", 16)
+
+
+def test_settings_has_messages_text(shell):
+    w, *_ = shell
+    assert w.pages["settings"].messages_text.font_box.count() > 2
+
+
 def test_messages_blocks_googles_emoji_font():
     from ui.shell.pages.messages import blocks
     assert blocks("https://fonts.gstatic.com/s/notocoloremoji/v32/Yq6P-KqIXTD0t4D9z1ESnKM3-HpFabsE4tq3luCC7p-aXxcn.0.woff2")

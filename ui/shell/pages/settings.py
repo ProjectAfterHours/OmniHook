@@ -43,6 +43,9 @@ class SettingsPage(QWidget):
         self._build_calling()
         self._build_audio()
         self._build_appearance()
+        from ui.shell.pages.messages_text_card import MessagesTextCard
+        self.messages_text = MessagesTextCard(ctx)
+        self._col.addWidget(self.messages_text)
         if ctx.intelligence is not None:
             from ui.shell.pages.intelligence_card import IntelligenceCard
             self.intelligence = IntelligenceCard(ctx, ctx.intelligence)

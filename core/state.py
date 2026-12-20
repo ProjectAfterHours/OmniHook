@@ -105,7 +105,9 @@ class AppState(QObject):
               # multi-call (telephony.manager.CallManager is their only writer)
               "calls", "call_ops", "pending_op", "call_error", "capabilities",
               # set-up check (core.setup_controller is its only writer)
-              "setup")
+              "setup",
+              # Messages font and size: (family, px), set by Settings
+              "messages_text")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -135,6 +137,7 @@ class AppState(QObject):
         self.capabilities = Capabilities()
         from core.services.setup_check import SetupReport
         self.setup = SetupReport()
+        self.messages_text: tuple = ()
 
     def set(self, name: str, value) -> None:
         if name not in self.FIELDS:
