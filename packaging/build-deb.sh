@@ -165,7 +165,8 @@ Description: Phone calls, texts and screen from your Android phone on the deskto
  OmniHook connects to your phone over Bluetooth like a car kit: make and
  answer calls with the computer's speakers and microphone (HD voice when the
  phone offers it), browse and sync contacts, see recent calls, dial by voice
- offline, and use Google Messages for Web for texts.
+ offline, and use Google Messages for Web for texts, in a font and size you
+ can choose.
  .
  It can also mirror the phone's screen in a window and let you use it with
  your mouse and keyboard, over a USB cable or Wi-Fi (with scrcpy).

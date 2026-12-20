@@ -63,6 +63,9 @@ Built for Ubuntu and GNOME, and developed with a Google Pixel.
 - **Desktop notifications** for new messages; click one to open that
   conversation. They clear themselves once everything is read.
 - **Call from a conversation:** the Call button finds the contact.
+- **Easier to read:** conversations and the conversation list use the same
+  font as the names, a little bigger. Settings › Messages text changes the
+  font and size, with a sample, and Messages updates straight away.
 - Runs in Chromium's sandbox (the package includes the AppArmor profile Ubuntu
   needs for that).
 
