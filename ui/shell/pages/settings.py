@@ -174,19 +174,29 @@ class SettingsPage(QWidget):
         self._dial_logout = QPushButton("Log out…")
         self._dial_logout.setToolTip("Log out of this computer now, to finish turning it on")
         self._dial_logout.clicked.connect(self._log_out)
-        self._dial_btn = QPushButton()
-        self._dial_btn.clicked.connect(self._toggle_dial_ext)
-        bh.addWidget(self._dial_logout)
-        bh.addWidget(self._dial_btn)
+        self._dial_on = QPushButton()                      # Install / Enable
+        self._dial_on.setProperty("kind", "primary")
+        self._dial_on.clicked.connect(self._dial_turn_on)
+        self._dial_open = QPushButton("Open Extensions")
+        self._dial_open.setToolTip("GNOME's Extensions app, where it shows as OmniHook Click to Dial")
+        self._dial_open.clicked.connect(lambda: gnome_dial.open_extensions())
+        self._dial_btn = QPushButton("Remove")
+        self._dial_btn.clicked.connect(lambda: self._show_dial_ext(gnome_dial.remove()))
+        for b in (self._dial_logout, self._dial_on, self._dial_open, self._dial_btn):
+            bh.addWidget(b)
         self._dial_row = form_row("Click to dial in any app", btns,
                                   f"Highlight a phone number anywhere and press {gnome_dial.SHORTCUT}: "
                                   "it opens in the Dialer, ready to call")
         c.body.addWidget(self._dial_row)
         self._dial_note = label("", "caption", wrap=True)
+        self._dial_note.setTextFormat(Qt.TextFormat.RichText)
         c.body.addWidget(self._dial_note)
         self._col.addWidget(c)
         self._show_links()
         self._show_dial_ext()
+        # Follows the switch in GNOME Extensions while Settings is open.
+        self._dial_poll = QTimer(self, interval=3000)
+        self._dial_poll.timeout.connect(lambda: self._show_dial_ext())
 
     def _show_links(self):
         from core.services import tel
@@ -209,35 +219,34 @@ class SettingsPage(QWidget):
         from core.services import gnome_dial as g
         st = st or g.status()
         self._dial_row.setVisible(st != g.UNAVAILABLE)
-        self._dial_btn.setText("Remove" if st in (g.ON, g.NEEDS_LOGIN, g.BLOCKED) else "Turn on")
-        self._dial_btn.setProperty("kind", "" if st != g.OFF else "primary")
-        self._dial_btn.style().unpolish(self._dial_btn)
-        self._dial_btn.style().polish(self._dial_btn)
+        self._dial_note.setVisible(st != g.UNAVAILABLE)
+        installed = st != g.OFF
+        self._dial_on.setText("Install" if st == g.OFF else "Enable")
+        self._dial_on.setVisible(st in (g.OFF, g.DISABLED))
+        self._dial_open.setVisible(installed and bool(g.extensions_app()))
+        self._dial_btn.setVisible(installed)
         self._dial_logout.setVisible(st == g.NEEDS_LOGIN)
         idle = self.ctx.state.call.phase == CallPhase.IDLE    # logging out would end a call
         self._dial_logout.setEnabled(idle)
         self._dial_logout.setToolTip("Log out of this computer now, to finish turning it on"
                                      if idle else "Not during a call")
-        self._dial_note.setProperty("role", "danger" if st in (g.NEEDS_LOGIN, g.BLOCKED) else "caption")
-        self._dial_note.style().unpolish(self._dial_note)
-        self._dial_note.style().polish(self._dial_note)
-        self._dial_note.setText({
-            g.NEEDS_LOGIN: "Almost done: log out and back in to finish turning it on. GNOME only "
-                           "loads new extensions when you log in.",
-            g.BLOCKED: "GNOME extensions are switched off. Turn them on in the Extensions app, "
-                       "then this works.",
-            g.ON: (f'<span style="color:{palette().success}; font-weight:600">On.</span> '
-                   f"Highlight a phone number in any app and press {g.SHORTCUT}."),
-            g.OFF: "Adds a small GNOME extension, OmniHook Click to Dial. You'll need to log out "
-                   "and back in once after turning it on.",
-        }.get(st, ""))
-        self._dial_note.setTextFormat(Qt.TextFormat.RichText if st == g.ON else Qt.TextFormat.PlainText)
-        self._dial_note.setVisible(st != g.UNAVAILABLE)
+        p = palette()
+        word, color, rest = {
+            g.ON: ("Enabled", p.success, ""),
+            g.DISABLED: ("Disabled", p.danger, "Switched off in GNOME Extensions. Click Enable, or "
+                         "switch it on there."),
+            g.NEEDS_LOGIN: ("Installed", p.danger, "Log out and back in to finish: GNOME only loads "
+                            "new extensions when you log in."),
+            g.BLOCKED: ("Disabled", p.danger, "All extensions are switched off in GNOME Extensions."),
+            g.OFF: ("Not installed", p.text_muted, "Installs a small GNOME extension, OmniHook Click "
+                    "to Dial. You'll need to log out and back in once."),
+        }.get(st, ("", p.text_muted, ""))
+        self._dial_note.setText(f'<span style="color:{color}; font-weight:600">{word}</span>'
+                                + (f" · {rest}" if rest else ""))
 
-    def _toggle_dial_ext(self):
+    def _dial_turn_on(self):
         from core.services import gnome_dial as g
-        st = g.status()
-        self._show_dial_ext(g.remove() if st in (g.ON, g.NEEDS_LOGIN, g.BLOCKED) else g.install())
+        self._show_dial_ext(g.install() if g.status() == g.OFF else g.enable())
 
     def _log_out(self):
         # GNOME asks to confirm, and lists anything still open.
@@ -513,7 +522,9 @@ class SettingsPage(QWidget):
         self.reload_audio_devices()
         self._show_links()
         self._show_dial_ext()
+        self._dial_poll.start()
 
     def hideEvent(self, e):
+        self._dial_poll.stop()
         self._mic_btn.setChecked(False)
         super().hideEvent(e)

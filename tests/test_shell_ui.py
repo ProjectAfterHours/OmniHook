@@ -261,24 +261,39 @@ def test_settings_click_to_dial_row(shell, qapp, monkeypatch):
     page = w.pages["settings"]
     state = {"st": g.OFF}
     monkeypatch.setattr(g, "status", lambda *a, **k: state["st"])
+    monkeypatch.setattr(g, "extensions_app", lambda: "org.gnome.Shell.Extensions.desktop")
     monkeypatch.setattr(g, "install", lambda *a, **k: state.update(st=g.NEEDS_LOGIN) or g.NEEDS_LOGIN)
+    monkeypatch.setattr(g, "enable", lambda *a, **k: state.update(st=g.ON) or g.ON)
     monkeypatch.setattr(g, "remove", lambda *a, **k: state.update(st=g.OFF) or g.OFF)
+    vis = lambda b: b.isVisibleTo(page)
+
+    page._show_dial_ext()                                         # not installed
+    assert page._dial_on.text() == "Install" and vis(page._dial_on)
+    assert not vis(page._dial_open) and not vis(page._dial_btn) and not vis(page._dial_logout)
+    assert "Not installed" in page._dial_note.text()
+
+    page._dial_on.click()                                         # installed, needs a login
+    assert vis(page._dial_logout) and vis(page._dial_btn) and not vis(page._dial_on)
+    assert "Log out and back in to finish" in page._dial_note.text()
+
+    state["st"] = g.ON                                            # after logging back in
     page._show_dial_ext()
-    assert page._dial_btn.text() == "Turn on" and not page._dial_logout.isVisibleTo(page)
-    assert "log out and back in once" in page._dial_note.text()
-    page._dial_btn.click()
-    assert page._dial_btn.text() == "Remove" and page._dial_logout.isVisibleTo(page)
-    assert "log out and back in to finish" in page._dial_note.text()
-    state["st"] = g.ON
-    page._show_dial_ext()
-    assert not page._dial_logout.isVisibleTo(page) and "Super+Shift+P" in page._dial_note.text()
+    assert "Enabled" in page._dial_note.text() and vis(page._dial_open)
     from ui.shell.widgets import palette
-    assert f"color:{palette().success}" in page._dial_note.text()          # "On." in green
-    page._dial_btn.click()
-    assert page._dial_btn.text() == "Turn on"
+    assert f"color:{palette().success}" in page._dial_note.text()   # "Enabled" in green
+    assert not vis(page._dial_on) and not vis(page._dial_logout)
+
+    state["st"] = g.DISABLED                                      # switched off in GNOME Extensions
+    page._dial_poll.timeout.emit()
+    assert "Disabled" in page._dial_note.text() and page._dial_on.text() == "Enable"
+    page._dial_on.click()
+    assert "Enabled" in page._dial_note.text()
+
+    page._dial_btn.click()                                        # Remove
+    assert "Not installed" in page._dial_note.text()
     state["st"] = g.UNAVAILABLE
     page._show_dial_ext()
-    assert not page._dial_row.isVisibleTo(page)
+    assert not vis(page._dial_row)
 
 
 # ── Dialer ───────────────────────────────────────────────────────────────────

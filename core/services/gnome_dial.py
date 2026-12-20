@@ -24,7 +24,8 @@ SOURCE = Path(__file__).resolve().parents[2] / "resources" / "gnome-extension" /
 
 UNAVAILABLE = "unavailable"    # not GNOME, or the tools are missing
 BLOCKED = "blocked"            # extensions are switched off in GNOME's Extensions app
-OFF = "off"
+OFF = "off"                    # not installed
+DISABLED = "disabled"          # installed, but switched off in GNOME's Extensions app
 NEEDS_LOGIN = "needs_login"    # installed and turned on; GNOME loads it at the next login
 ON = "on"
 
@@ -70,11 +71,13 @@ def available(environ=None) -> bool:
 def status(run=subprocess.run, environ=None) -> str:
     if not available(environ):
         return UNAVAILABLE
-    if not _home_ext().is_dir() or UUID not in _list(run, "enabled-extensions"):
+    if not _home_ext().is_dir():
         return OFF
     rc, out = _run(["gsettings", "get", "org.gnome.shell", "disable-user-extensions"], run)
     if out.strip() == "true":
         return BLOCKED
+    if UUID not in _list(run, "enabled-extensions"):
+        return DISABLED
     rc, out = _run(["gnome-extensions", "info", UUID], run)
     if rc != 0:
         return NEEDS_LOGIN                 # GNOME hasn't loaded it yet
@@ -96,6 +99,13 @@ def install(run=subprocess.run, environ=None) -> str:
     if not available(environ):
         return UNAVAILABLE
     _copy()
+    return enable(run, environ)
+
+
+def enable(run=subprocess.run, environ=None) -> str:
+    """Turn the installed extension on (as the switch in GNOME Extensions does)."""
+    if not available(environ):
+        return UNAVAILABLE
     enabled = _list(run, "enabled-extensions")
     if UUID not in enabled:
         _set_list(run, "enabled-extensions", enabled + [UUID])
@@ -132,3 +142,25 @@ def refresh_if_installed() -> bool:
         return not same
     except OSError:
         return False
+
+
+# GNOME's own Extensions app first, then Extension Manager if that's what's installed.
+EXTENSIONS_APPS = ("org.gnome.Extensions.desktop", "org.gnome.Shell.Extensions.desktop",
+                   "com.mattjakeman.ExtensionManager.desktop")
+
+
+def extensions_app() -> str:
+    """The desktop file of an installed extensions app, or ''."""
+    from PyQt6.QtCore import QStandardPaths
+    for app in EXTENSIONS_APPS:
+        if QStandardPaths.locate(QStandardPaths.StandardLocation.ApplicationsLocation, app):
+            return app
+    return ""
+
+
+def open_extensions() -> bool:
+    app = extensions_app()
+    if not app or not shutil.which("gtk-launch"):
+        return False
+    from PyQt6.QtCore import QProcess
+    return QProcess.startDetached("gtk-launch", [app.removesuffix(".desktop")])[0]

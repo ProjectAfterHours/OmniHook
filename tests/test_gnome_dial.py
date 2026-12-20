@@ -56,6 +56,10 @@ def test_install_needs_login_then_on_then_remove(tmp_path, monkeypatch):
     gn.blocked = True
     assert g.status(gn, ENV) == g.BLOCKED
     gn.blocked = False
+    gn.enabled = ["other@x"]                           # switched off in GNOME Extensions
+    gn.disabled = [g.UUID]
+    assert g.status(gn, ENV) == g.DISABLED
+    assert g.enable(gn, ENV) == g.ON and gn.disabled == []
     assert g.remove(gn, ENV) == g.OFF
     assert not dest.exists() and gn.enabled == ["other@x"]
 
