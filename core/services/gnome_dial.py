@@ -153,9 +153,21 @@ def extensions_app() -> str:
     """The desktop file of an installed extensions app, or ''."""
     from PyQt6.QtCore import QStandardPaths
     for app in EXTENSIONS_APPS:
-        if QStandardPaths.locate(QStandardPaths.StandardLocation.ApplicationsLocation, app):
+        path = QStandardPaths.locate(QStandardPaths.StandardLocation.ApplicationsLocation, app)
+        if path and _runnable(path):
             return app
     return ""
+
+
+def _runnable(desktop_file: str) -> bool:
+    """False for placeholder launchers, like Ubuntu's org.gnome.Shell.Extensions
+    (Exec=false) left behind when the real Extensions app isn't installed."""
+    try:
+        text = Path(desktop_file).read_text(errors="ignore")
+    except OSError:
+        return False
+    execs = [l.split("=", 1)[1].strip() for l in text.splitlines() if l.startswith("Exec=")]
+    return bool(execs) and execs[0].split()[0] not in ("false", "/bin/false", "/usr/bin/false")
 
 
 def open_extensions() -> bool:

@@ -81,3 +81,12 @@ def test_refresh_after_update(tmp_path, monkeypatch):
     assert g.refresh_if_installed()
     assert (tmp_path / "gnome-shell" / "extensions" / g.UUID / "extension.js").read_text() == \
         (g.SOURCE / "extension.js").read_text()
+
+
+def test_placeholder_extensions_launcher_is_skipped(tmp_path):
+    stub = tmp_path / "stub.desktop"
+    stub.write_text("[Desktop Entry]\nName=Extensions\nExec=false\nNoDisplay=true\n")
+    real = tmp_path / "real.desktop"
+    real.write_text("[Desktop Entry]\nName=Extension Manager\nExec=extension-manager %U\n")
+    assert not g._runnable(str(stub)) and g._runnable(str(real))
+    assert not g._runnable(str(tmp_path / "missing.desktop"))
