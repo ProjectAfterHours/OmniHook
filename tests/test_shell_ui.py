@@ -749,7 +749,7 @@ def test_compact_on_call_returns_afterwards(shell, qapp):
     assert w.mode == "full"
 
 
-@pytest.mark.parametrize("page", ["dialer", "favorites"])
+@pytest.mark.parametrize("page", ["dialer", "favorites", "messages"])
 def test_start_page_setting(qapp, tmp_path, monkeypatch, page):
     import ui.shell.main_window as mw
     monkeypatch.setattr(mw, "DesktopNotifier", FakeNotifier)

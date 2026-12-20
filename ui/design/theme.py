@@ -5,11 +5,12 @@ and one generated stylesheet to the whole application, and notifies views.
 from __future__ import annotations
 
 import logging
+import re
 import subprocess
 from typing import Optional
 
 from PyQt6.QtCore import QObject, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QGuiApplication, QPalette
+from PyQt6.QtGui import QColor, QFont, QGuiApplication, QPalette
 from PyQt6.QtWidgets import QApplication
 
 from ui.design.tokens import (
@@ -50,6 +51,13 @@ class ThemeManager(QObject):
         self._mode = normalise_mode(mode)
         self._accent = _gnome_accent() if accent is None else accent
         self.palette: Palette = LIGHT
+        # Text follows GNOME's interface font and size (and Large Text), live.
+        self._text_watch = None
+        if QGuiApplication.platformName() not in ("offscreen", "minimal"):
+            from ui.design import typescale
+            typescale.set_text(*typescale.read_gnome())
+            self._text_watch = typescale.GnomeTextWatcher(self)
+            self._text_watch.changed.connect(self._gnome_text_changed)
         hints = QGuiApplication.styleHints()
         try:
             hints.colorSchemeChanged.connect(lambda *_: self._mode == "system" and self.apply())
@@ -74,13 +82,26 @@ class ThemeManager(QObject):
         dark = self._mode == "dark" or (self._mode == "system" and self._system_dark())
         return with_accent(DARK if dark else LIGHT, self._accent)
 
+    def _gnome_text_changed(self):
+        from ui.design import typescale
+        typescale.set_text(*typescale.read_gnome())
+        logger.info("Text size follows GNOME: %s, ×%.2f", typescale.family() or "default font",
+                 typescale.factor())
+        self.apply()
+
     def apply(self) -> Palette:
         p = self.resolve()
         self.palette = p
         app = QApplication.instance()
         if app is not None:
+            from ui.design import typescale
             app.setStyle("Fusion")
             app.setPalette(qpalette(p))
+            font = QFont(app.font())
+            if typescale.family():
+                font.setFamily(typescale.family())
+            font.setPixelSize(typescale.fs(TYPE["body"]))
+            app.setFont(font)
             app.setStyleSheet(stylesheet(p))
         self.changed.emit(p)
         return p
@@ -107,9 +128,27 @@ def qpalette(p: Palette) -> QPalette:
     return pal
 
 
+def scale_css(css: str) -> str:
+    """Scale font sizes and control heights in a style sheet by GNOME's text
+    factor (typescale.fs), so text and the controls around it grow together."""
+    from ui.design import typescale
+    if typescale.factor() == 1.0:
+        return css
+    return re.sub(r"\b(font-size|min-height):\s*(\d+)px",
+                  lambda m: f"{m.group(1)}: {typescale.fs(int(m.group(2)))}px", css)
+
+
 def stylesheet(p: Palette) -> str:
+    from ui.design import typescale
+    fam = typescale.family().replace('"', "")
+    return scale_css(_stylesheet(p).replace(
+        "* {{ FAMILY }}", f'* {{ font-family: "{fam}"; }}' if fam else ""))
+
+
+def _stylesheet(p: Palette) -> str:
     r, t = RADIUS, TYPE
     return f"""
+* {{{{ FAMILY }}}}
 * {{ font-size: {t['body']}px; }}
 QWidget#Shell, QWidget#Page, QStackedWidget#Pages {{ background: {p.window}; }}
 QToolTip {{ background: {p.surface}; color: {p.text}; border: 1px solid {p.outline};

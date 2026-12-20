@@ -1,6 +1,8 @@
 """Shared building blocks for the new interface. Colours come only from the theme."""
 from __future__ import annotations
 
+from ui.design.typescale import fs
+
 from typing import Callable, Optional
 
 from PyQt6.QtCore import QPointF, QRectF, QSize, Qt, pyqtSignal
@@ -303,7 +305,7 @@ class EmptyState(QWidget):
         self._title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._body = label(body, "muted", wrap=True)
         self._body.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._body.setMaximumWidth(360)
+        self._body.setMaximumWidth(fs(360))
         v.addWidget(self._icon)
         v.addWidget(self._title)
         v.addWidget(self._body, 0, Qt.AlignmentFlag.AlignHCenter)

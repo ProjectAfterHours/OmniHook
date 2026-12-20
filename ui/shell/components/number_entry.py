@@ -7,6 +7,8 @@ will be sent to the phone.
 """
 from __future__ import annotations
 
+from ui.design.typescale import fs
+
 import re
 from typing import Optional
 
@@ -220,7 +222,7 @@ class NumberEntry(QWidget):
         self.preview = label("", "caption")
         self.preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.preview.setWordWrap(True)
-        self.preview.setMinimumHeight(18)
+        self.preview.setMinimumHeight(fs(18))
         self.preview.setAccessibleName("Number that will be dialled")
         v.addWidget(self.preview)
 

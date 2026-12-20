@@ -17,6 +17,7 @@ from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PyQt6.QtWidgets import QAbstractItemView, QListView, QStyle, QStyledItemDelegate, QToolTip
 
 from ui.design import icons
+from ui.design.typescale import fs
 from ui.shell.widgets import avatar_pixmap, palette
 
 ROW_H = 60
@@ -76,7 +77,7 @@ class RowDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         row = index.data(RowRole)
-        return QSize(option.rect.width(), HEADER_H if row["kind"] == "header" else ROW_H)
+        return QSize(option.rect.width(), fs(HEADER_H) if row["kind"] == "header" else fs(ROW_H))
 
     def _call_rect(self, r: QRect) -> QRect:
         return QRect(r.right() - CALL_BTN - 10, r.center().y() - CALL_BTN // 2 + 1, CALL_BTN, CALL_BTN)
@@ -100,7 +101,7 @@ class RowDelegate(QStyledItemDelegate):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         if row["kind"] == "header":
             f = QFont(option.font)
-            f.setPixelSize(12)
+            f.setPixelSize(fs(12))
             f.setWeight(QFont.Weight.Bold)
             p.setFont(f)
             p.setPen(QColor(pal.text_muted))
@@ -141,7 +142,7 @@ class RowDelegate(QStyledItemDelegate):
             right_reserved += 34
         trailing = row.get("trailing", "")
         f_small = QFont(option.font)
-        f_small.setPixelSize(12)
+        f_small.setPixelSize(fs(12))
         tw = QFontMetrics(f_small).horizontalAdvance(trailing) + 12 if trailing else 0
 
         x = r.left() + 12 + AVATAR + 12
@@ -149,14 +150,18 @@ class RowDelegate(QStyledItemDelegate):
 
         # title
         f_title = QFont(option.font)
-        f_title.setPixelSize(14)
+        f_title.setPixelSize(fs(14))
         f_title.setWeight(QFont.Weight.DemiBold if selected else QFont.Weight.Medium)
         p.setFont(f_title)
         p.setPen(QColor(getattr(pal, row.get("title_role") or "text")))
         fm = QFontMetrics(f_title)
         title = fm.elidedText(row.get("title", ""), Qt.TextElideMode.ElideRight, max(20, text_w))
         sub = row.get("subtitle", "")
-        ty = r.top() + (12 if sub else (r.height() - fm.height()) // 2)
+        fms = QFontMetrics(f_small)
+        gap = 3
+        block = fm.height() + (gap + fms.height() if sub else 0)
+        ty = r.top() + (r.height() - block) // 2
+        sy = ty + fm.height() + gap
         p.drawText(QRect(x, ty, text_w, fm.height() + 2), Qt.AlignmentFlag.AlignLeft, title)
 
         # subtitle with optional leading icon
@@ -164,12 +169,12 @@ class RowDelegate(QStyledItemDelegate):
             p.setFont(f_small)
             sx = x
             if row.get("icon"):
-                ic = icons.pixmap(row["icon"], getattr(pal, row.get("icon_role") or "text_muted"), 14)
-                p.drawPixmap(sx, r.top() + 35, ic)
-                sx += 19
+                isz = fs(14)
+                ic = icons.pixmap(row["icon"], getattr(pal, row.get("icon_role") or "text_muted"), isz)
+                p.drawPixmap(sx, sy + (fms.height() - isz) // 2, ic)
+                sx += isz + 5
             p.setPen(QColor(pal.text_muted))
-            fms = QFontMetrics(f_small)
-            p.drawText(QRect(sx, r.top() + 33, text_w - (sx - x), fms.height() + 2),
+            p.drawText(QRect(sx, sy, text_w - (sx - x), fms.height() + 2),
                        Qt.AlignmentFlag.AlignLeft,
                        fms.elidedText(sub, Qt.TextElideMode.ElideRight, max(20, text_w - (sx - x))))
 
@@ -249,6 +254,12 @@ class RowList(QListView):
     """List view with keyboard activation (Enter = call) and hover tracking."""
     activated_row = pyqtSignal(dict)     # double-click / Enter
     selected_row = pyqtSignal(object)    # dict or None
+
+    def retheme(self, _p=None):
+        """Theme or GNOME text size changed: new row heights, redraw."""
+        self.delegate.clear_cache()
+        self.doItemsLayout()
+        self.viewport().update()
 
     def __init__(self, show_call: bool = True, parent=None):
         super().__init__(parent)

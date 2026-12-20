@@ -1,6 +1,8 @@
 """Telephone keypad used by the Dialer and the in-call view (DTMF)."""
 from __future__ import annotations
 
+from ui.design.typescale import fs
+
 from PyQt6.QtCore import QTimer, Qt, pyqtSignal
 from PyQt6.QtWidgets import QGridLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
@@ -34,12 +36,12 @@ class _Key(QPushButton):
             l = QLabel(letters)
             l.setProperty("role", "caption")
             l.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            l.setStyleSheet("font-size: 9px; letter-spacing: 1px; padding: 0; margin: 0;")
+            l.setStyleSheet(f"font-size: {fs(9)}px; letter-spacing: 1px; padding: 0; margin: 0;")
             l.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
             lay.addWidget(l)
         else:
             spacer = QLabel(" ")
-            spacer.setStyleSheet("font-size: 9px;")
+            spacer.setStyleSheet(f"font-size: {fs(9)}px;")
             lay.addWidget(spacer)
         lay.addStretch(1)
         self._timer = QTimer(self, singleShot=True, interval=550)

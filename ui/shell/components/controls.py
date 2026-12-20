@@ -145,7 +145,9 @@ class ContactSuggestions(QFrame):
 
     def preferred_height(self, max_rows: int) -> int:
         n = min(max_rows, max(1, len(self.items)))
-        return 8 + 6 + (22 if self.title.isVisible() else 0) + n * 60
+        from ui.design.typescale import fs
+        from ui.shell.lists import ROW_H
+        return 8 + 6 + (fs(22) if self.title.isVisible() else 0) + n * fs(ROW_H)
 
 
 # ── Audio devices ────────────────────────────────────────────────────────────

@@ -81,7 +81,7 @@ class ShellWindow(QWidget):
 
     WATCH_AUDIO = True
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
-    START_PAGES = ("recents", "contacts", "favorites", "dialer", "last")
+    START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
     def __init__(self, store, state: AppState, cfg, parent=None):
         super().__init__(parent)

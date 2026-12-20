@@ -10,6 +10,7 @@ from PyQt6.QtWidgets import (
 
 from core.services import people
 from core.services.suggest import preferred_number
+from ui.design.typescale import fs
 from ui.shell.context import ShellContext
 from ui.shell.widgets import Avatar, EmptyState, PageHeader, label, page_layout
 
@@ -80,7 +81,7 @@ class FavoriteCard(QFrame):
         self.contact = contact
         self.ctx = ctx
         self.setProperty("card", True)
-        self.setFixedSize(150, 168)
+        self.setFixedSize(fs(150), fs(168))
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.number = preferred_number(contact, ctx.state.region) if contact else number
@@ -100,7 +101,7 @@ class FavoriteCard(QFrame):
         n.setAlignment(Qt.AlignmentFlag.AlignCenter)
         n.setWordWrap(False)
         fm = n.fontMetrics()
-        n.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, 130))
+        n.setText(fm.elidedText(name, Qt.TextElideMode.ElideRight, fs(130)))
         v.addWidget(n)
         if contact:
             num = label(ctx.fmt(self.number), "caption")
@@ -109,7 +110,7 @@ class FavoriteCard(QFrame):
         else:
             self.add_btn = QPushButton("Add to contacts")
             self.add_btn.setProperty("kind", "ghost")
-            self.add_btn.setStyleSheet("padding: 2px 8px; font-size: 12px;")
+            self.add_btn.setStyleSheet(f"padding: 2px 8px; font-size: {fs(12)}px;")
             self.add_btn.setToolTip("Save this number as a contact in OmniHook")
             self.add_btn.clicked.connect(lambda: ctx.command("add_contact", self.number))
             v.addWidget(self.add_btn, 0, Qt.AlignmentFlag.AlignHCenter)

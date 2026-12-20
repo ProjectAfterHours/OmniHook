@@ -6,6 +6,8 @@ appears only when the intelligence engine registers an available panel.
 """
 from __future__ import annotations
 
+from ui.design.typescale import fs
+
 from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtWidgets import QFrame, QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
@@ -111,7 +113,7 @@ class CallView(QWidget):
 
         self._dtmf = label("", "heading")
         self._dtmf.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self._dtmf.setFixedHeight(34)
+        self._dtmf.setFixedHeight(fs(34))
         self.keypad = Keypad(56, allow_plus=False)
         self.keypad.digit.connect(self.send_digit)
         self._keypad_box = QWidget()

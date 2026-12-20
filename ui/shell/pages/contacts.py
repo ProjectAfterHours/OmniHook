@@ -1,6 +1,8 @@
 """Contacts: searchable list, detail pane, click-to-call."""
 from __future__ import annotations
 
+from ui.design.typescale import fs
+
 from typing import Optional
 
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
@@ -299,8 +301,8 @@ class ContactsPage(QWidget):
 
         self.detail = ContactDetail(ctx)
         self.detail.back.connect(self._close_detail)
-        self.detail.setMinimumWidth(300)
-        self.detail.setMaximumWidth(420)
+        self.detail.setMinimumWidth(fs(300))
+        self.detail.setMaximumWidth(fs(420))
         body.addWidget(self.detail, 4)
         v.addLayout(body, 1)
 
@@ -388,7 +390,7 @@ class ContactsPage(QWidget):
         if wide:
             self._left.setVisible(True)
             self.detail.setVisible(has)
-            self.detail.setMaximumWidth(420)
+            self.detail.setMaximumWidth(fs(420))
         else:
             self._left.setVisible(not has)
             self.detail.setVisible(has)

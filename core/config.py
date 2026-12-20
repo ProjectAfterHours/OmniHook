@@ -81,7 +81,7 @@ class UIConfig:
     theme_mode: str = ""              # system | light | dark (new UI); "" = derive from theme
     shell: str = "next"               # next (OmniHook's) | classic (the original HandsFree window)
     # New interface only
-    start_page: str = "recents"       # recents | contacts | favorites | dialer | last
+    start_page: str = "recents"       # recents | contacts | favorites | dialer | messages | last
     start_mode: str = "full"          # full | compact | tray
     close_to_tray: bool = True        # closing the window keeps OmniHook running
     compact_on_call: bool = False     # switch to the compact window during calls

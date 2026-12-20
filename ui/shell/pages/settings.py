@@ -388,7 +388,8 @@ class SettingsPage(QWidget):
         self._start_page = QComboBox()
         self._start_page.setAccessibleName("Open on")
         for key, text in (("recents", "Recents"), ("contacts", "Contacts"), ("favorites", "Favorites"),
-                          ("dialer", "Dialer"), ("last", "Last page used")):
+                          ("dialer", "Dialer"), ("messages", "Messages"),
+                          ("last", "Last page used")):
             self._start_page.addItem(text, key)
         self._start_page.setCurrentIndex(max(0, self._start_page.findData(ui.start_page)))
         self._start_page.activated.connect(
