@@ -239,6 +239,8 @@ class ShellWindow(QWidget):
                 logger.warning("Could not change autostart: %s", e)
         elif name == "start_minimised":
             self.ui_option_changed.emit("start_minimised", bool(args[0]))
+        elif name == "open_latest_message":
+            self.pages["messages"].open_latest()
         elif name == "navigate":
             if self.mode == "compact" and self.compact.isVisible():
                 self.show_full()

@@ -383,6 +383,16 @@ class MessagesPage(QWidget):
         QTimer.singleShot(600, lambda: self.open_conversation(sender))
         return True
 
+    def open_latest(self):
+        """The newest text we showed a banner for (or just Messages): what the
+        compact window's "New message" chip opens."""
+        if self._notes:
+            self.notification_action(next(reversed(self._notes)), "default")
+            return
+        if self.host:
+            self.host.show_full()
+            self.host.navigate("messages")
+
     def open_conversation(self, name: str):
         if self.page is None or not name:
             return

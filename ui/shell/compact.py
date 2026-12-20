@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PyQt6.QtCore import QByteArray, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QGuiApplication, QKeySequence, QShortcut
-from PyQt6.QtWidgets import QHBoxLayout, QStackedWidget, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QStackedWidget, QVBoxLayout, QWidget
 
 from core.services import history, people
 from core.state import CallPhase
@@ -57,6 +57,16 @@ class CompactWindow(QWidget):
         self.expand.toggled.connect(self._go_full)
         top.addWidget(self.expand)
         v.addLayout(top)
+
+        # New texts (say, a verification link during a support call): one click
+        # opens the full window on the conversation, as the banner does.
+        self.new_msg = QPushButton()
+        self.new_msg.setProperty("kind", "chip")
+        self.new_msg.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.new_msg.setToolTip("Open Messages in the full window. A call keeps going.")
+        self.new_msg.clicked.connect(lambda: ctx.command("open_latest_message"))
+        self.new_msg.hide()
+        v.addWidget(self.new_msg, 0, Qt.AlignmentFlag.AlignHCenter)
 
         self.stack = QStackedWidget()
         v.addWidget(self.stack, 1)
@@ -134,6 +144,8 @@ class CompactWindow(QWidget):
         self._shortcut("Ctrl+E", lambda: ctx.state.in_call and ctx.command("hangup"))
         ctx.state.changed.connect(self._on_state)
         self._on_state("call")
+        self._show_unread()
+        self.retheme()
         self._restore()
         self._fit_suggestions()
         self.set_keep_above(bool(getattr(ctx.cfg.ui, "compact_on_top", False)))
@@ -201,7 +213,21 @@ class CompactWindow(QWidget):
         self.suggestions.setFixedHeight(self.suggestions.preferred_height(2 if name else 1))
         self.suggestions.setVisible(has)
 
+    def _show_unread(self):
+        st = self.ctx.state
+        n = int(getattr(st, "unread_messages", 0) or 0)
+        self.new_msg.setText(("New message" if n == 1 else f"{n} new messages") + "  ·  Open")
+        self.new_msg.setVisible(n > 0)
+
+    def retheme(self, p=None):
+        from ui.design import icons
+        from ui.shell.widgets import palette
+        self.new_msg.setIcon(icons.icon("message", (p or palette()).accent, 14))
+
     def _on_state(self, name):
+        if name in ("unread_messages", "messages_on"):
+            self._show_unread()
+            return
         if name == "calls":
             name = "call"                      # conference title may change
         if name != "call":

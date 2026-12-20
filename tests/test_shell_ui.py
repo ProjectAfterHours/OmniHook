@@ -1569,3 +1569,35 @@ def test_sidebar_follows_text_size_and_can_be_dragged(shell, qapp):
     finally:
         t.set_text("", 1.0)
         sb.retheme()
+
+
+def test_compact_new_message_chip_opens_messages(shell, qapp):
+    w, state, *_ = shell
+    c = w.compact
+    vis = lambda: c.new_msg.isVisibleTo(c)
+    assert not vis()
+    state.set("unread_messages", 1)
+    assert vis() and c.new_msg.text().startswith("New message")
+    state.set("unread_messages", 3)
+    assert "3 new messages" in c.new_msg.text()
+    w.mode = "compact"; c.show(); qapp.processEvents()
+    c.new_msg.click(); qapp.processEvents()
+    assert w.mode == "full" and not c.isVisible()
+    assert w.stack.currentWidget() is w.pages["messages"]
+    state.set("unread_messages", 0)
+    assert not vis()
+
+
+def test_compact_new_message_chip_during_a_call(shell, qapp):
+    w, st, store, rec = shell
+    connect(st)
+    active_call(st)
+    before = st.call
+    w.command("compact"); qapp.processEvents()
+    st.set("unread_messages", 1)
+    assert w.compact.new_msg.isVisibleTo(w.compact)
+    w.compact.new_msg.click(); qapp.processEvents()
+    assert w.isVisible() and not w.compact.isVisible()
+    assert w.stack.currentWidget() is w.pages["messages"]
+    assert w.sidebar.callbar.isVisibleTo(w)           # one click back to the call
+    assert st.call == before and rec["hangup_requested"] == []
