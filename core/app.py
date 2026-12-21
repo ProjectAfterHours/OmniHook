@@ -496,22 +496,47 @@ class HandsFreeApp(QObject):
                     delay, n, self.HANDSHAKE_RETRIES)
         self._schedule_reconnect(device_path, delay)
 
-    def _schedule_reconnect(self, device_path: str, delay: float = 3.0):
+    # Auto-reconnect keeps trying while the phone is away or its Bluetooth is
+    # off (3 s, 6 s, 12 s, 24 s, then every minute), for about half an hour.
+    RECONNECT_TRIES = 35
+    RECONNECT_WAIT_S = 10.0       # for the hands-free link after BlueZ says yes
+
+    def _schedule_reconnect(self, device_path: str, delay: float = 3.0, attempt: int = 1):
         """Auto-reconnect after a short delay (handles iOS idle drops)."""
         if self._reconnect_timer:
             self._reconnect_timer.cancel()
+        self._reconnect_gen = getattr(self, "_reconnect_gen", 0) + 1
         self._reconnect_timer = threading.Timer(
-            delay, self._reconnect_device, args=(device_path,)
+            delay, self._reconnect_device, args=(device_path, attempt, self._reconnect_gen)
         )
         self._reconnect_timer.daemon = True
         self._reconnect_timer.start()
 
-    def _reconnect_device(self, device_path: str):
-        """Called from timer thread — ask BlueZ to reconnect."""
-        if self._current_device_path:
-            return  # Already reconnected via phone-initiated connect
-        logger.info("Auto-reconnecting to %s", device_path)
+    def _reconnect_device(self, device_path: str, attempt: int = 1, gen: int = 0):
+        """Called from timer thread — ask BlueZ to reconnect, and try again
+        until the hands-free link is really open. BlueZ can answer "connected"
+        (the phone's media link came back) while the hands-free link never
+        opens; counting that as done left OmniHook disconnected for good."""
+        def stale():
+            return (self._current_device_path or self._manual_disconnect
+                    or (gen and gen != getattr(self, "_reconnect_gen", 0)))
+        if stale():
+            return  # connected (the phone may connect by itself), or the user took over
+        logger.info("Auto-reconnecting to %s (try %d)", device_path, attempt)
         self._connect_device_thread(device_path)
+        waited = 0.0
+        while waited < self.RECONNECT_WAIT_S:
+            if stale():
+                return
+            time.sleep(0.5)
+            waited += 0.5
+        if attempt >= self.RECONNECT_TRIES:
+            logger.warning("Auto-reconnect gave up after %d tries; use Connect to try again",
+                           attempt)
+            return
+        delay = min(3.0 * 2 ** attempt, 60.0)
+        logger.info("Not connected yet — trying again in %.0f s", delay)
+        self._schedule_reconnect(device_path, delay, attempt + 1)
 
     @pyqtSlot(str)
     def _on_ring(self, number: str):

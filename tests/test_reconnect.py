@@ -165,3 +165,45 @@ class TestManualDisconnectResetOnAutoReconnect:
         HandsFreeApp._on_disconnected(app, "/dev/AA")
 
         assert "/dev/AA" in scheduled
+
+
+class TestAutoReconnectKeepsTrying:
+    """BlueZ may say "connected" while the hands-free link never opens (the
+    phone's Bluetooth just came back): auto-reconnect must try again."""
+
+    def _app(self, **extra):
+        attrs = dict(_current_device_path="", _manual_disconnect=False,
+                     RECONNECT_TRIES=HandsFreeApp.RECONNECT_TRIES, RECONNECT_WAIT_S=0.0,
+                     _reconnect_gen=1)
+        attrs.update(extra)
+        app = _app(**attrs)
+        app.connects = []
+        app._connect_device_thread = lambda p: app.connects.append(p)
+        app.scheduled = []
+        app._schedule_reconnect = lambda p, d=3.0, a=1: app.scheduled.append((d, a))
+        return app
+
+    def test_tries_again_when_the_link_does_not_open(self):
+        app = self._app()
+        HandsFreeApp._reconnect_device(app, "/dev/AA", 1, 1)
+        assert app.connects == ["/dev/AA"] and app.scheduled == [(6.0, 2)]
+        HandsFreeApp._reconnect_device(app, "/dev/AA", 5, 1)
+        assert app.scheduled[-1] == (60.0, 6)             # then every minute
+
+    def test_stops_when_connected_or_disconnected_by_hand(self):
+        app = self._app(_current_device_path="/dev/AA")
+        HandsFreeApp._reconnect_device(app, "/dev/AA", 1, 1)
+        assert app.connects == [] and app.scheduled == []
+        app = self._app(_manual_disconnect=True)
+        HandsFreeApp._reconnect_device(app, "/dev/AA", 1, 1)
+        assert app.connects == [] and app.scheduled == []
+
+    def test_an_older_round_stands_down(self):
+        app = self._app()
+        HandsFreeApp._reconnect_device(app, "/dev/AA", 1, 0 + 7)   # gen 7 ≠ current 1
+        assert app.connects == []
+
+    def test_gives_up_after_the_last_try(self):
+        app = self._app()
+        HandsFreeApp._reconnect_device(app, "/dev/AA", HandsFreeApp.RECONNECT_TRIES, 1)
+        assert app.connects == ["/dev/AA"] and app.scheduled == []
