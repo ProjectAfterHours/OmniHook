@@ -1,4 +1,7 @@
-"""Settings › Dictation: set up Speech Note for the Messages "Dictate message" button.
+"""Settings › Messages › Dictation: set up Speech Note for the Messages "Dictate message" button.
+
+A section inside the Messages card, under Text, so it's clearly about
+texting (not voice dialing).
 
 Like the click-to-dial extension it's optional and installed on request,
 here or from the first click on Dictate message (same set-up, shared).
@@ -6,10 +9,10 @@ here or from the first click on Dictate message (same set-up, shared).
 from __future__ import annotations
 
 from PyQt6.QtCore import QProcess, Qt
-from PyQt6.QtWidgets import QHBoxLayout, QMessageBox, QProgressBar, QPushButton, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget
 
 from core.services import speech_note_setup as sn
-from ui.shell.widgets import Card, form_row, label, palette
+from ui.shell.widgets import form_row, hline, label, palette
 
 MODEL_SIZE = "about 260 MB"
 
@@ -47,9 +50,19 @@ def offer_setup(parent, st: str = "") -> bool:
     return True
 
 
-class DictationCard(Card):
+class DictationCard(QWidget):
+    """The Dictation section (a divider, heading and rows) for the Messages card."""
+
     def __init__(self, ctx, parent=None):
-        super().__init__("Dictation", "Talk instead of typing in Messages, with Speech Note", parent)
+        super().__init__(parent)
+        self.body = QVBoxLayout(self)
+        self.body.setContentsMargins(0, 0, 0, 0)
+        self.body.setSpacing(12)
+        self.body.addWidget(hline())
+        self.body.addWidget(label("Dictation", "section"))
+        self.body.addWidget(label("Talk instead of typing: click Dictate message under a "
+                                  "conversation. Speech Note turns your speech into text, offline.",
+                                  "muted", wrap=True))
         self.ctx = ctx
         self.ctl = sn.controller()
         btns = QWidget()
@@ -67,9 +80,7 @@ class DictationCard(Card):
         self.remove_btn.clicked.connect(self._remove)
         for b in (self.setup_btn, self.stop_btn, self.open_btn, self.remove_btn):
             bh.addWidget(b)
-        self.row = form_row("Speech Note", btns,
-                            "Click Dictate message under a conversation, talk, and the words "
-                            "appear in the message box")
+        self.row = form_row("Speech Note", btns, "A free app from Flathub that does the listening")
         self.body.addWidget(self.row)
         self.bar = QProgressBar()
         self.bar.setTextVisible(False)

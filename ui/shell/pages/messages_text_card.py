@@ -40,8 +40,11 @@ def installed_fonts() -> list[str]:
 
 class MessagesTextCard(Card):
     def __init__(self, ctx, parent=None):
-        super().__init__("Messages text", "The font and size of your conversations and the list "
-                         "beside them. Changes show in Messages straight away.", parent)
+        # Settings › Messages: Text here, then Dictation (dictation_card) below.
+        super().__init__("Messages", "", parent)
+        self.body.addWidget(label("Text", "section"))
+        self.body.addWidget(label("The font and size of your conversations and the list beside "
+                                  "them. Changes show in Messages straight away.", "muted", wrap=True))
         self.ctx = ctx
         font, size = m.text_prefs()
 
