@@ -416,3 +416,45 @@ class LabeledSwitch(QWidget):
         self.switch.blockSignals(True)
         self.switch.setChecked(on)
         self.switch.blockSignals(False)
+
+
+class Spinner(QWidget):
+    """GNOME's spinner (as in libadwaita's AdwSpinner): an arc in the text
+    colour that turns while its length grows and shrinks. Runs only while shown."""
+
+    def __init__(self, size: int = 16, parent=None):
+        super().__init__(parent)
+        from PyQt6.QtCore import QElapsedTimer, QTimer
+        self.setFixedSize(size, size)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._clock = QElapsedTimer()
+        self._timer = QTimer(self, interval=16)
+        self._timer.timeout.connect(self.update)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._clock.start()
+        self._timer.start()
+
+    def hideEvent(self, e):
+        super().hideEvent(e)
+        self._timer.stop()
+
+    def paintEvent(self, _e):
+        import math
+        t = (self._clock.elapsed() if self._clock.isValid() else 0) / 1000.0
+        # Turns once every 1.2 s; the arc breathes between 40° and 270°.
+        breathe = (1 - math.cos(t * 2 * math.pi / 1.6)) / 2
+        span = 40 + 230 * breathe
+        start = -(t * 300) % 360 - span * 0.5
+        qp = QPainter(self)
+        qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        w = max(1.5, self.width() / 8)
+        col = QColor(palette().text)
+        col.setAlphaF(0.85)
+        pen = QPen(col, w)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        qp.setPen(pen)
+        r = QRectF(w / 2, w / 2, self.width() - w, self.height() - w)
+        qp.drawArc(r, int(start * 16), int(span * 16))
+        qp.end()

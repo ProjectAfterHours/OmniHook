@@ -38,6 +38,10 @@ SETTINGS_FILES = (
 # Speech Note's State property: 3 is idle; 4, 5 and 7 are its listening modes.
 IDLE = 3
 NOT_CONFIGURED = 1
+LISTENING = (4, 5, 7)
+# Its TaskState: 3 while it gets the microphone and model ready; after that
+# it's really hearing you.
+TASK_INITIALIZING = 3
 
 START_WAIT_S = 30          # for Speech Note to start and load its speech model
 FINISH_WAIT_S = 4          # after it goes idle, for the note to be saved
@@ -142,6 +146,16 @@ class SpeechNoteBus:
         except Exception:
             return None
 
+    def task_state(self) -> Optional[int]:
+        if not self.running() or self._props is None:
+            return None
+        try:
+            r = self._props.call("Get", APP_ID, "TaskState")
+            args = r.arguments()
+            return int(args[0]) if args and not r.errorMessage() else None
+        except Exception:
+            return None
+
     def invoke(self, action: str) -> int:
         """0 when Speech Note took it; its error code (or -1: no answer) if not."""
         try:
@@ -158,8 +172,9 @@ class SpeechNoteBus:
 class Dictation(QObject):
     """One dictation at a time: start → listening → text → idle.
 
-    phase: "off" (Speech Note not installed), "idle", "starting", "listening",
-    "finishing".
+    phase: "off" (Speech Note not installed), "idle", "starting" (Speech Note
+    starting, loading its model, getting the mic), "listening" (only once
+    it's really hearing: the moment to talk), "finishing".
     """
     phase_changed = pyqtSignal(str)
     text = pyqtSignal(str)            # a dictated piece, to type into the message box
@@ -172,6 +187,7 @@ class Dictation(QObject):
         self._note = ""                        # Speech Note's note as we last saw it
         self._got = 0                          # characters taken this time
         self._heard = False                    # Speech Note left idle at least once
+        self._asked = False                    # start-listening sent, not hearing yet
         self._waited = 0
         self._timer = QTimer(self, interval=POLL_MS)
         self._timer.timeout.connect(self._tick)
@@ -209,6 +225,7 @@ class Dictation(QObject):
             return
         self._got = 0
         self._heard = False
+        self._asked = False                    # start-listening sent, not hearing yet
         self._waited = 0
         if not self.bus.running():
             logger.info("Dictation: starting Speech Note")
@@ -223,7 +240,9 @@ class Dictation(QObject):
 
     def stop(self):
         """Done talking: Speech Note finishes the text, then it's typed in."""
-        if self.phase == "listening":
+        if self.phase == "starting" and getattr(self, "_asked", False):
+            self.cancel()
+        elif self.phase == "listening":
             self.bus.invoke("stop-listening")
             self._waited = 0
             self._set("finishing")
@@ -232,7 +251,7 @@ class Dictation(QObject):
         """Throw away what's being dictated (a call started, the page closed)."""
         if not self.active:
             return
-        if self.phase in ("listening", "finishing"):
+        if self.phase in ("listening", "finishing") or getattr(self, "_asked", False):
             self.bus.invoke("cancel")
         self._end()
 
@@ -243,12 +262,20 @@ class Dictation(QObject):
         if self.phase == "starting":
             if st == NOT_CONFIGURED:
                 self._fail("Speech Note has no speech-to-text model yet: add one in Speech Note")
+            elif self._asked:
+                # Asked; "listening" (and the chime) only once it really hears.
+                if st in LISTENING and self.bus.task_state() != TASK_INITIALIZING:
+                    self._waited = 0
+                    self._heard = True
+                    self._set("listening")
+                elif self._waited >= START_WAIT_S * 1000:
+                    self.bus.invoke("cancel")
+                    self._fail("Speech Note didn't start listening")
             elif st == IDLE:
                 self._note = self.bus.note() or ""
                 err = self.bus.invoke("start-listening")
                 if err == 0:
-                    self._waited = 0
-                    self._set("listening")
+                    self._asked = True
                 elif err == ACTIONS_OFF:
                     self._fail(ACTIONS_OFF_HELP)
                 else:
@@ -288,6 +315,7 @@ class Dictation(QObject):
 
     def _end(self):
         self._timer.stop()
+        self._asked = False
         self._set("idle")
 
     def _fail(self, why: str):

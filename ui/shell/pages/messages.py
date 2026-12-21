@@ -323,6 +323,10 @@ class MessagesPage(QWidget):
         self.dictate_note = label("", "muted")
         self.dictate_note.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
         row.addWidget(self.dictate_note, 1)
+        from ui.shell.widgets import Spinner
+        self.dictate_spin = Spinner(16)        # while Speech Note gets ready (or writes)
+        self.dictate_spin.hide()
+        row.addWidget(self.dictate_spin, 0, Qt.AlignmentFlag.AlignVCenter)
         self.mic_meter = LevelBar(bar)
         self.mic_meter.setFixedSize(160, 4)
         self.mic_meter.show()
@@ -337,6 +341,8 @@ class MessagesPage(QWidget):
         return bar
 
     def _mic_clicked(self):
+        # The start chime plays when Speech Note is really listening, not on
+        # this click (it may still be starting or loading its model).
         from core.services import speech_note_setup as sn
         if self._setup.busy:
             self.mic_btn.setChecked(False)
@@ -349,9 +355,6 @@ class MessagesPage(QWidget):
                 offer_setup(self, st)
                 return
             self.dictation.refresh()
-        if self.dictation.phase == "idle":
-            from audio import chime
-            chime.play("start")
         self._chime_stop = True
         self.dictation.toggle()
         self.mic_btn.setChecked(self.dictation.active)
@@ -359,16 +362,20 @@ class MessagesPage(QWidget):
     def _on_dictation(self, phase: str):
         listening = phase == "listening"
         self.mic_btn.setChecked(phase in ("starting", "listening", "finishing"))
-        self.mic_btn.setText("Stop" if listening else "Dictate message")
-        text = {"starting": "Starting Speech Note…",
+        self.mic_btn.setText({"listening": "Stop", "starting": "Cancel"}.get(phase, "Dictate message"))
+        text = {"starting": "Getting ready… talk after the chime",
                 "listening": "Listening… pause or click Stop when you're done",
                 "finishing": "Writing it down…"}.get(phase, "")
         self.dictate_note.setText(text)
+        self.dictate_spin.setVisible(phase in ("starting", "finishing"))
         self.mic_btn.setToolTip({"listening": "Stop dictating",
                                  "starting": "Cancel"}.get(phase, "Dictate a message (Speech Note)"))
         was = getattr(self, "_was_listening", False)
         self._was_listening = listening
         if listening:
+            if not was:
+                from audio import chime
+                chime.play("start")            # ready: talk now
             self._mic_level.start()
             self._meter_timer.start()
             self.mic_meter.setVisible(True)
@@ -403,10 +410,12 @@ class MessagesPage(QWidget):
             offer_setup(self)
 
     def _setup_progress(self, text: str, pct: int):
+        self.dictate_spin.show()
         self.dictate_note.setWordWrap(False)
         self.dictate_note.setText((text or "Setting up…") + (f" {pct}%" if 0 <= pct < 100 else ""))
 
     def _setup_finished(self, ok: bool, msg: str):
+        self.dictate_spin.hide()
         self.dictation.refresh()
         self._update_mic()
         self._note_for_a_while("Dictation is ready: click Dictate message and talk" if ok else msg,

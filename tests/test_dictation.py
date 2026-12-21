@@ -18,6 +18,7 @@ class FakeBus:
         self._installed, self._running, self.st = installed, running, state
         self.actions, self.launched = [], 0
         self.err = 0
+        self.task = 1                         # hearing (3 while it gets ready)
         self.saved_note = note
 
     def installed(self):
@@ -35,6 +36,9 @@ class FakeBus:
 
     def note(self):
         return self.saved_note
+
+    def task_state(self):
+        return self.task
 
     def invoke(self, action):
         self.actions.append(action)
@@ -73,7 +77,9 @@ def test_not_installed_is_off(qapp):
 def test_dictated_words_from_the_note(qapp):
     dic, bus, got = make(qapp)
     dic.toggle()
-    assert dic.phase == "starting"            # waits for the start chime
+    assert dic.phase == "starting"
+    dic._tick()                               # asks Speech Note
+    assert dic.phase == "starting"            # not until it really hears
     dic._tick()
     assert dic.phase == "listening"
     assert bus.actions == ["start-listening"]
@@ -91,6 +97,7 @@ def test_click_stop(qapp):
     dic, bus, got = make(qapp)
     dic.start()
     dic._tick()
+    dic._tick()
     dic.toggle()
     assert bus.actions[-1] == "stop-listening" and dic.phase == "finishing"
     bus.saved_note += " Running late"
@@ -102,6 +109,7 @@ def test_nothing_heard_ends_after_wait(qapp):
     dic, bus, got = make(qapp)
     dic.start()
     dic._tick()
+    dic._tick()
     dic.stop()
     dic._waited = d.FINISH_WAIT_S * 1000
     dic._tick()
@@ -111,6 +119,7 @@ def test_nothing_heard_ends_after_wait(qapp):
 def test_launches_speech_note_when_not_running(qapp):
     dic, bus, got = make(qapp, running=False)
     dic.start()
+    dic._tick()
     dic._tick()
     assert bus.launched == 1
     assert dic.phase == "listening"
@@ -183,3 +192,36 @@ def test_chimes_are_written(tmp_path, monkeypatch):
     for name in ("start", "stop"):
         with wave.open(str(chime.path(name))) as w:
             assert w.getnframes() > 1000
+
+
+def test_waits_until_speech_note_really_hears(qapp):
+    dic, bus, got = make(qapp)
+    bus.task = d.TASK_INITIALIZING            # loading the model, getting the mic
+    dic.start()
+    dic._tick()
+    dic._tick()
+    assert dic.phase == "starting"
+    bus.task = 1
+    dic._tick()
+    assert dic.phase == "listening"
+
+
+def test_cancel_while_getting_ready(qapp):
+    dic, bus, got = make(qapp)
+    bus.task = d.TASK_INITIALIZING
+    dic.start()
+    dic._tick()
+    dic.toggle()                              # click again before it's ready
+    assert dic.phase == "idle" and bus.actions[-1] == "cancel"
+
+
+def test_never_ready_gives_up(qapp):
+    dic, bus, got = make(qapp)
+    bus.task = d.TASK_INITIALIZING
+    fails = []
+    dic.failed.connect(fails.append)
+    dic.start()
+    dic._tick()
+    dic._waited = d.START_WAIT_S * 1000
+    dic._tick()
+    assert dic.phase == "idle" and fails and bus.actions[-1] == "cancel"
