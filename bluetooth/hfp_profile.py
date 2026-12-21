@@ -159,7 +159,10 @@ class HfpProfileManager:
 
         options = {
             "Name": dbus.String("HandsFree"),
-            "Role": dbus.String("client"),
+            # No "Role": client and server. Client only meant BlueZ published no
+            # hands-free record, so a phone looking one up (Android does on
+            # every connection after its Bluetooth restarts) found none and
+            # chose CVSD. As a server the record below is published.
             "Channel": dbus.UInt16(0),         # auto-assign RFCOMM channel
             "AutoConnect": dbus.Boolean(True),
             "RequireAuthentication": dbus.Boolean(True),
