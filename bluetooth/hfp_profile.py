@@ -15,6 +15,7 @@ import os
 import socket
 import threading
 from typing import Callable, Optional
+from bluetooth import at_handler as AT
 
 logger = logging.getLogger(__name__)
 
@@ -163,6 +164,10 @@ class HfpProfileManager:
             "AutoConnect": dbus.Boolean(True),
             "RequireAuthentication": dbus.Boolean(True),
             "RequireAuthorization": dbus.Boolean(False),
+            # Say in the record what the handshake says: with no Features, the
+            # phone reads "no HD voice" when it connects by itself.
+            "Version": dbus.UInt16(AT.HFP_SDP_VERSION),
+            "Features": dbus.UInt16(AT.sdp_features(self._preferred_codec)),
         }
 
         try:
@@ -172,7 +177,8 @@ class HfpProfileManager:
                 options,
             )
             self._registered = True
-            logger.info("HFP HF profile registered (UUID=%s)", HFP_HF_UUID)
+            logger.info("HFP HF profile registered (UUID=%s, features 0x%02x)", HFP_HF_UUID,
+                        AT.sdp_features(self._preferred_codec))
             self._report_registration("ok", "")
         except Exception as e:
             error_name = getattr(e, "_dbus_error_name", "")

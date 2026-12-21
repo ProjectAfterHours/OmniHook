@@ -118,6 +118,26 @@ def cmd_brsf(preferred: str = "cvsd") -> str:
     return f"AT+BRSF={features}"
 
 
+# The hands-free record (SDP) the phone reads when it connects by itself.
+# Its feature bits differ from AT+BRSF: bit 5 here is "wide band speech".
+HFP_SDP_VERSION = 0x0107          # HFP 1.7
+
+
+def sdp_features(preferred: str = "cvsd") -> int:
+    """SupportedFeatures for the SDP record, matching what AT+BRSF says.
+    Without it BlueZ advertises no features, and a phone that reads the record
+    (when it connects by itself) keeps calls on CVSD even though AT+BAC offers mSBC."""
+    features = (
+        (1 << 0)    # EC/NR
+        | (1 << 1)  # call waiting / three-way calling
+        | (1 << 2)  # CLI presentation
+        | (1 << 4)  # remote volume control
+    )
+    if preferred == "msbc":
+        features |= (1 << 5)  # wide band speech (mSBC)
+    return features
+
+
 def cmd_bac(preferred: str = "msbc") -> str:
     """AT+BAC — advertise supported codecs.
 
