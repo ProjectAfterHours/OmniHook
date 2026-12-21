@@ -1601,3 +1601,53 @@ def test_compact_new_message_chip_during_a_call(shell, qapp):
     assert w.stack.currentWidget() is w.pages["messages"]
     assert w.sidebar.callbar.isVisibleTo(w)           # one click back to the call
     assert st.call == before and rec["hangup_requested"] == []
+
+
+def test_call_level_meters_follow_the_audio(shell, qapp):
+    w, st, *_ = shell
+    levels = [(0.8, 0.4)]
+    w.ctx.call_levels = lambda: levels[0]
+    connect(st)
+    active_call(st)
+    qapp.processEvents()
+    sel = w.call_view.audio_row
+    spk, mic = sel.speaker._level, sel.mic._level
+    assert spk.isVisible() and mic.isVisible() and sel._meter_timer.isActive()
+    sel._tick_meters()
+    assert spk.level == pytest.approx(0.8) and mic.level == pytest.approx(0.4)
+    levels[0] = (0.0, 0.0)
+    sel._tick_meters()
+    assert 0.0 < spk.level < 0.8                      # settles back, not instantly
+    assert spk.width() > 0 and spk.y() > sel.speaker.height() // 2   # along the bottom
+    st.set("call", CallInfo())
+    qapp.processEvents()
+    assert not spk.isVisible() and not sel._meter_timer.isActive()
+
+
+def test_levels_scale_and_share_one_reading(monkeypatch):
+    import audio.manager as am
+
+    class B:
+        on_link_lost = None
+        reads = 0
+
+        def take_levels(self):
+            B.reads += 1
+            return 32767, 0
+    monkeypatch.setattr(am, "SCOBridge", B)
+    m = am.AudioManager()
+    first = m.take_levels()
+    assert first[0] == pytest.approx(1.0, abs=0.01) and first[1] == 0.0
+    assert m.take_levels() == first and B.reads == 1        # same tick → same reading
+
+
+def test_bridge_measures_peaks_without_changing_audio():
+    import struct
+    from audio.sco_bridge import SCOBridge
+    b = SCOBridge()
+    pcm = struct.pack("<8h", 0, 100, -2000, 5, 0, 0, 0, 0)
+    before = bytes(pcm)
+    b._measure("tx", pcm)
+    assert pcm == before and b._peak["tx"] == 2000
+    b._running = True
+    assert b.take_levels() == (0, 2000) and b.take_levels() == (0, 0)

@@ -166,6 +166,8 @@ class HandsFreeApp(QObject):
 
         if self._popup_cls:
             self._window = MainWindow(self._store, self._state, self._cfg)
+            if getattr(self._window, "ctx", None) is not None:
+                self._window.ctx.call_levels = self._audio.take_levels
         else:
             self._window = MainWindow(self._store)
         self._tray = TrayIcon()

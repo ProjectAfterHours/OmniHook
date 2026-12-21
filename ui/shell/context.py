@@ -19,6 +19,7 @@ class ShellContext:
     suggestions: object = None           # core.services.suggest.SuggestionIndex
     audio_devices: object = None         # core.services.audio_devices.DeviceWatcher
     intelligence: object = None          # intelligence.engine.IntelligenceEngine (optional)
+    call_levels: Callable[[], tuple] = None   # () -> (speaker, mic) levels 0..1 during a call
 
     def fmt(self, number: str) -> str:
         return dialing.format_for_display(number, self.state.region) if number else ""

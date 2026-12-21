@@ -143,6 +143,9 @@ class SCOBridge:
         # Optional non-blocking listener on decoded remote audio
         # (e.g. a speech listener). Never blocks the SCO loop.
         self.rx_tap = None
+        # Loudest sample heard / sent since the UI last looked (0..32767), for
+        # the call screen's level meters. Read-only: measuring changes nothing.
+        self._peak = {"rx": 0, "tx": 0}
         # Called as on_link_lost(why, seconds_running) when the phone side
         # closes the link unexpectedly (not on our own stop).
         self.on_link_lost = None
@@ -529,6 +532,26 @@ class SCOBridge:
             logger.warning("Audio dump disabled: %s", e)
             self._dump = None
 
+    def _measure(self, which: str, pcm: bytes):
+        """Remember the loudest sample (s16le) for the level meters (a few
+        hundred samples per 20 ms; cheap). Never raises into the audio loop."""
+        try:
+            n = len(pcm) - len(pcm) % 2
+            if n:
+                s = memoryview(pcm)[:n].cast("h")
+                peak = max(max(s), -min(s))
+                if peak > self._peak[which]:
+                    self._peak[which] = peak
+        except Exception:
+            pass
+
+    def take_levels(self) -> tuple[int, int]:
+        """(phone → speaker, mic → phone) loudest samples since the last call,
+        then start over. 0 when no audio is flowing."""
+        rx, tx = self._peak["rx"], self._peak["tx"]
+        self._peak["rx"] = self._peak["tx"] = 0
+        return (rx, tx) if self._running else (0, 0)
+
     def _d(self, name: str, data: bytes):
         if self._dump:
             try:
@@ -681,6 +704,7 @@ class SCOBridge:
 
         def write(pcm: bytes) -> bool:
             self._d("rx_pcm.raw", pcm)
+            self._measure("rx", pcm)
             tap = self.rx_tap
             if tap is not None:
                 try:
@@ -752,6 +776,7 @@ class SCOBridge:
             if n:
                 mic_pcm = self._mic.take(n)
                 self._d("tx_pcm.raw", mic_pcm)
+                self._measure("tx", mic_pcm)
             if n and not self._send(sock, mic_pcm):
                 why = "send failed"
                 break
@@ -839,6 +864,7 @@ class SCOBridge:
                 while len(tx_buf) < n:
                     mic_pcm = self._mic.take(PCM_BYTES)
                     self._d("tx_pcm.raw", mic_pcm)
+                    self._measure("tx", mic_pcm)
                     tx_buf += tx_codec.encode(mic_pcm)
                 if not self._send(sock, bytes(tx_buf[:n])):
                     why = "send failed"

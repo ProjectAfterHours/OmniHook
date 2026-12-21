@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from typing import Optional
 
-from PyQt6.QtCore import QSize, Qt, pyqtSignal
+from PyQt6.QtCore import QEvent, QObject, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
 )
@@ -152,6 +153,58 @@ class ContactSuggestions(QFrame):
 
 # ── Audio devices ────────────────────────────────────────────────────────────
 
+class LevelBar(QWidget):
+    """A thin accent-coloured line along the bottom of a speaker/mic button
+    that stretches with the call audio level, so you can see sound is flowing
+    each way. Jumps up at once, settles back smoothly."""
+
+    FALL = 0.06            # how much it settles per tick (ticks are 50 ms)
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.level = 0.0
+        self.hide()
+
+    def push(self, level: float):
+        level = max(0.0, min(1.0, level))
+        new = level if level > self.level else max(level, self.level - self.FALL)
+        if abs(new - self.level) > 0.002:
+            self.level = new
+            self.update()
+
+    def place(self):
+        """Sit inside the pill's straight part, just above its bottom edge."""
+        btn = self.parentWidget()
+        inset = btn.height() // 2
+        self.setGeometry(inset, btn.height() - 6, max(0, btn.width() - 2 * inset), 3)
+
+    def paintEvent(self, _e):
+        p = palette()
+        qp = QPainter(self)
+        qp.setRenderHint(QPainter.RenderHint.Antialiasing)
+        qp.setPen(Qt.PenStyle.NoPen)
+        track = QColor(p.accent)
+        track.setAlphaF(0.18)
+        r = self.height() / 2
+        qp.setBrush(track)
+        qp.drawRoundedRect(QRectF(self.rect()), r, r)
+        w = self.width() * self.level
+        if w >= 1:
+            qp.setBrush(QColor(p.accent))
+            qp.drawRoundedRect(QRectF(0, 0, w, self.height()), r, r)
+        qp.end()
+
+
+class _PlaceOnResize(QObject):
+    def eventFilter(self, obj, ev):
+        if ev.type() == QEvent.Type.Resize:
+            bar = getattr(obj, "_level", None)
+            if bar is not None:
+                bar.place()
+        return False
+
+
 class AudioSelector(QWidget):
     """Speaker and microphone pickers (plus mute during calls), one click away.
     Uses the same commands as Settings; no separate audio routing."""
@@ -177,6 +230,15 @@ class AudioSelector(QWidget):
             self.mute.toggled.connect(lambda on: ctx.command("mute", on))
             h.addWidget(self.mute)
         h.addStretch(1)
+        # Level meters (during calls): what the phone sends to the speaker,
+        # and what the microphone sends to the phone.
+        self._placer = _PlaceOnResize(self)
+        for btn in (self.speaker, self.mic):
+            btn._level = LevelBar(btn)
+            btn.installEventFilter(self._placer)
+        self._meter_timer = QTimer(self)
+        self._meter_timer.setInterval(50)
+        self._meter_timer.timeout.connect(self._tick_meters)
         w = ctx.audio_devices
         if w is not None:
             w.changed.connect(self.refresh)
@@ -213,6 +275,7 @@ class AudioSelector(QWidget):
             btn.setProperty("unavailable", not ok)
             btn.setIcon(icons.icon(btn._icon, p.warning if not ok else p.text_muted, 16))
             polish(btn)
+        self._meters_on(bool(st.in_call and getattr(self.ctx, "call_levels", None)))
         if self.mute is not None:
             self.mute.blockSignals(True)
             self.mute.setChecked(st.muted)
@@ -224,6 +287,31 @@ class AudioSelector(QWidget):
 
     def retheme(self, p):
         self.refresh()
+
+    def _meters_on(self, on: bool):
+        for btn in (self.speaker, self.mic):
+            bar = btn._level
+            if on and not bar.isVisible():
+                bar.level = 0.0
+                bar.place()
+                bar.show()
+            elif not on:
+                bar.hide()
+        if on and not self._meter_timer.isActive():
+            self._meter_timer.start()
+        elif not on:
+            self._meter_timer.stop()
+
+    def _tick_meters(self):
+        get = getattr(self.ctx, "call_levels", None)
+        if get is None or not self.isVisible():
+            return
+        try:
+            spk, mic = get()
+        except Exception:
+            spk = mic = 0.0
+        self.speaker._level.push(spk)
+        self.mic._level.push(mic)
 
     def _menu(self, btn: QPushButton, out: bool):
         st = self.ctx.state

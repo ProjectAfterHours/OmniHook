@@ -137,6 +137,31 @@ class AudioManager:
             info["transport"] = self._transport
         return info
 
+    def take_levels(self) -> tuple[float, float]:
+        """Call audio levels for the meters, 0..1 on a decibel scale (−60 dB
+        to full): (what the phone sends to the speaker, what the mic sends)."""
+        import math
+        import time as _time
+        # Several meters (call screen, compact window) may ask in the same
+        # tick: give them all the same reading.
+        now = _time.monotonic()
+        cached = getattr(self, "_levels_cache", None)
+        if cached and now - cached[0] < 0.04:
+            return cached[1]
+        try:
+            rx, tx = self._bridge.take_levels()
+        except Exception:
+            return 0.0, 0.0
+
+        def scale(peak: int) -> float:
+            if peak <= 0:
+                return 0.0
+            db = 20 * math.log10(peak / 32768)
+            return max(0.0, min(1.0, (db + 60) / 60))
+        levels = (scale(rx), scale(tx))
+        self._levels_cache = (now, levels)
+        return levels
+
     def set_rx_tap(self, tap) -> None:
         """Install (or remove with None) a non-blocking listener on decoded
         remote audio (for an optional listener); never blocks SCO."""
