@@ -118,7 +118,8 @@ mkdir -p "$DOC"
 cat > "$DOC/copyright" <<EOF
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
 Upstream-Name: OmniHook
-Comment: OmniHook is based on HandsFree for Linux by Pavel Tarlev
+Comment: OmniHook is developed by ProjectAfterHours. It began as a fork of
+ HandsFree for Linux by Pavel Tarlev
  (https://github.com/PavelTarlev1/handsfree-linux), MIT License.
 
 Files: *

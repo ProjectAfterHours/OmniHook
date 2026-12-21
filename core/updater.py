@@ -22,8 +22,8 @@ from PyQt6.QtCore import QThread, pyqtSignal
 
 from core.version import __version__
 
-_OWNER = "PavelTarlev1"
-_REPO  = "handsfree-linux"
+_OWNER = "ProjectAfterHours"      # OmniHook's own releases (not the original project's)
+_REPO  = "OmniHook"
 _API   = f"https://api.github.com/repos/{_OWNER}/{_REPO}/releases/latest"
 _API_TIMEOUT_S = 10
 

@@ -448,8 +448,16 @@ class SettingsPage(QWidget):
     def _build_about(self):
         c = Card("About")
         c.body.addWidget(label(f"OmniHook {__version__}", "title"))
+        made = label('A <a href="https://github.com/ProjectAfterHours" style="color: '
+                     f'{palette().accent}; font-weight: 600; text-decoration: none">'
+                     'ProjectAfterHours</a> production')
+        made.setTextFormat(Qt.TextFormat.RichText)
+        made.setOpenExternalLinks(True)
+        made.setToolTip("github.com/ProjectAfterHours")
+        c.body.addWidget(made)
         c.body.addWidget(label(
-            "Based on HandsFree for Linux by Pavel Tarlev, released under the MIT License. "
+            "OmniHook began as a fork of HandsFree for Linux by Pavel Tarlev (MIT License); "
+            "that project isn't involved in OmniHook. "
             "Phone number handling uses Google's libphonenumber (via the phonenumbers package, "
             "Apache License 2.0).", "muted", wrap=True))
         self._col.addWidget(c)
