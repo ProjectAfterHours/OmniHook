@@ -229,8 +229,7 @@ class MessagesPage(QWidget):
         head = PageHeader("Messages")
         # Dictation (Speech Note): talk, the words appear in the message box.
         from core.services.dictation import Dictation
-        from PyQt6.QtGui import QGuiApplication
-        self.dictation = Dictation(QGuiApplication.clipboard(), parent=self)
+        self.dictation = Dictation(parent=self)
         self.dictation.phase_changed.connect(self._on_dictation)
         self.dictation.text.connect(self._insert_text)
         self.dictation.failed.connect(self._dictation_failed)
@@ -372,9 +371,10 @@ class MessagesPage(QWidget):
 
     def _inserted(self, ok):
         if not ok:
-            # No message box (Google changed its page?): the words stay copied.
-            logger.info("Dictation: no message box found, text left on the clipboard")
-            self._note_for_a_while("Couldn't find the message box: paste with Ctrl+V")
+            # No message box (Google changed its page?): the words are still
+            # in Speech Note's note.
+            logger.info("Dictation: no message box found")
+            self._note_for_a_while("Couldn't find the message box: the words are in Speech Note")
 
     def _dictation_failed(self, why: str):
         self._note_for_a_while(why, 15000)

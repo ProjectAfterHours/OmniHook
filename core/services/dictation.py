@@ -2,19 +2,25 @@
 Dictation for Messages, through Speech Note (net.mkiol.SpeechNote).
 
 Speech Note does the listening and the speech-to-text, offline, on this
-computer. OmniHook asks it over D-Bus to "start-listening-clipboard": Speech
-Note puts what was said on the clipboard, OmniHook picks it up from there and
-puts back whatever was on the clipboard before. Nothing is sent anywhere, and
-no dictated text is written to the log (only its length).
+computer. OmniHook asks it over D-Bus to "start-listening": Speech Note writes
+what was said into its note, and saves the note to its settings file within
+a moment. OmniHook reads the new words from there and types them into the
+message box.
 
-Speech Note is optional: without it the Messages mic button stays hidden.
+Not the clipboard: on GNOME (Wayland) an app that isn't the window in front
+can't set the clipboard, so Speech Note's "copied to the clipboard" never
+arrived. The settings file works the same on Wayland and XWayland.
+
+Nothing is sent anywhere, and no dictated text is written to the log (only
+its length). Speech Note is optional: without it the dictation bar stays hidden.
 """
 from __future__ import annotations
 
 import logging
 import shutil
 import subprocess
-from typing import Callable, Optional
+from pathlib import Path
+from typing import Optional
 
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
@@ -22,13 +28,19 @@ logger = logging.getLogger(__name__)
 
 APP_ID = "net.mkiol.SpeechNote"
 _PATH = "/net/mkiol/SpeechNote"
+# Speech Note's settings (the note is "note" in [General]): Flatpak, then a
+# native install.
+SETTINGS_FILES = (
+    Path.home() / ".var/app/net.mkiol.SpeechNote/config/net.mkiol/dsnote/settings.conf",
+    Path.home() / ".config/net.mkiol/dsnote/settings.conf",
+)
 
 # Speech Note's State property: 3 is idle; 4, 5 and 7 are its listening modes.
 IDLE = 3
 NOT_CONFIGURED = 1
 
 START_WAIT_S = 30          # for Speech Note to start and load its speech model
-FINISH_WAIT_S = 4          # after it goes idle, for the text to reach the clipboard
+FINISH_WAIT_S = 4          # after it goes idle, for the note to be saved
 MAX_LISTEN_S = 120         # stops by itself after this
 POLL_MS = 300
 
@@ -40,15 +52,29 @@ ACTIONS_OFF_HELP = ("Speech Note isn't allowing other apps to start dictation. I
 
 
 def new_part(before: str, now: str) -> str:
-    """The newly dictated part of the clipboard text: Speech Note may put each
-    sentence there alone, or everything so far."""
-    now = (now or "").strip()
-    if not now or now == (before or "").strip():
+    """What was added to Speech Note's note: at the end, or wherever its
+    cursor was (the text both have before and after it is left out)."""
+    before, now = before or "", now or ""
+    if now == before:
         return ""
-    before = (before or "").strip()
-    if before and now.startswith(before):
-        return now[len(before):].strip()
-    return now
+    i = 0
+    while i < len(before) and i < len(now) and before[i] == now[i]:
+        i += 1
+    j = 0
+    while (j < len(before) - i and j < len(now) - i
+           and before[len(before) - 1 - j] == now[len(now) - 1 - j]):
+        j += 1
+    return now[i:len(now) - j].strip()
+
+
+def read_note() -> Optional[str]:
+    """Speech Note's note as saved now (None: no settings file)."""
+    from PyQt6.QtCore import QSettings
+    for f in SETTINGS_FILES:
+        if f.exists():
+            v = QSettings(str(f), QSettings.Format.IniFormat).value("note", "")
+            return v if isinstance(v, str) else ""
+    return None
 
 
 class SpeechNoteBus:
@@ -96,7 +122,15 @@ class SpeechNoteBus:
             self._iface.setTimeout(2000)
         return self._iface
 
+    def note(self) -> Optional[str]:
+        try:
+            return read_note()
+        except Exception:
+            return None
+
     def state(self) -> Optional[int]:
+        if not self.running():
+            return None                       # asking would start it with a window
         try:
             if self._props is None:
                 self._props = self._QDBusInterface(APP_ID, _PATH,
@@ -131,20 +165,16 @@ class Dictation(QObject):
     text = pyqtSignal(str)            # a dictated piece, to type into the message box
     failed = pyqtSignal(str)          # a short reason for the person
 
-    def __init__(self, clipboard=None, bus=None, parent=None):
+    def __init__(self, bus=None, parent=None):
         super().__init__(parent)
         self.bus = bus or SpeechNoteBus()
-        self.clip = clipboard
         self.phase = "idle" if self.bus.installed() else "off"
-        self._saved: Optional[str] = None      # the clipboard before dictation
-        self._last = ""                        # the clipboard as we last saw it
-        self._mine = ""                        # the last dictated text we took
+        self._note = ""                        # Speech Note's note as we last saw it
+        self._got = 0                          # characters taken this time
         self._heard = False                    # Speech Note left idle at least once
         self._waited = 0
         self._timer = QTimer(self, interval=POLL_MS)
         self._timer.timeout.connect(self._tick)
-        if self.clip is not None:
-            self.clip.dataChanged.connect(self._on_clipboard)
 
     @property
     def available(self) -> bool:
@@ -164,7 +194,7 @@ class Dictation(QObject):
     def toggle(self):
         if self.phase == "idle":
             self.start()
-        elif self.phase in ("starting",):
+        elif self.phase == "starting":
             self.cancel()
         elif self.phase == "listening":
             self.stop()
@@ -172,9 +202,7 @@ class Dictation(QObject):
     def start(self):
         if self.phase != "idle":
             return
-        self._saved = self._clip_text()
-        self._last = self._saved or ""
-        self._mine = ""
+        self._got = 0
         self._heard = False
         self._waited = 0
         if not self.bus.running():
@@ -201,7 +229,7 @@ class Dictation(QObject):
             return
         if self.phase in ("listening", "finishing"):
             self.bus.invoke("cancel")
-        self._end(restore=True)
+        self._end()
 
     # ── progress ─────────────────────────────────────────────────────────────
     def _tick(self):
@@ -211,7 +239,8 @@ class Dictation(QObject):
             if st == NOT_CONFIGURED:
                 self._fail("Speech Note has no speech-to-text model yet: add one in Speech Note")
             elif st == IDLE:
-                err = self.bus.invoke("start-listening-clipboard")
+                self._note = self.bus.note() or ""
+                err = self.bus.invoke("start-listening")
                 if err == 0:
                     self._waited = 0
                     self._set("listening")
@@ -221,7 +250,9 @@ class Dictation(QObject):
                     self._fail(f"Speech Note didn't start listening (error {err})")
             elif self._waited >= START_WAIT_S * 1000:
                 self._fail("Speech Note isn't ready")
-        elif self.phase == "listening":
+            return
+        self._take_new_words()
+        if self.phase == "listening":
             if st is not None and st != IDLE:
                 self._heard = True
             elif st == IDLE and (self._heard or self._waited > 3000):
@@ -232,42 +263,29 @@ class Dictation(QObject):
             if self._waited >= MAX_LISTEN_S * 1000:
                 self.stop()
         elif self.phase == "finishing":
-            if st == IDLE and self._waited >= FINISH_WAIT_S * 1000:
-                if not self._mine:
+            if st == IDLE and (self._got or self._waited >= FINISH_WAIT_S * 1000):
+                if not self._got:
                     logger.info("Dictation: nothing heard")
-                self._end(restore=True)
+                self._end()
             elif self._waited >= (FINISH_WAIT_S + 60) * 1000:
-                self._end(restore=True)
+                self._end()
 
-    def _on_clipboard(self):
-        if self.phase not in ("listening", "finishing"):
+    def _take_new_words(self):
+        now = self.bus.note()
+        if now is None or now == self._note:
             return
-        now = self._clip_text() or ""
-        part = new_part(self._last, now)
-        self._last = now
+        part = new_part(self._note, now)
+        self._note = now
         if part:
-            self._mine = now
+            self._got += len(part)
             logger.info("Dictation: %d characters", len(part))
             self.text.emit(part)
 
-    def _end(self, restore: bool):
+    def _end(self):
         self._timer.stop()
-        saved, mine = self._saved, self._mine
-        self._saved, self._mine = None, ""
-        self._set("idle")                      # first, so putting it back isn't "dictated"
-        if restore and mine and self.clip is not None:
-            # Put back what was copied before, unless something else was
-            # copied in the meantime.
-            if (self._clip_text() or "") == mine:
-                self.clip.setText(saved or "")
+        self._set("idle")
 
     def _fail(self, why: str):
         logger.warning("Dictation: %s", why)
-        self._end(restore=True)
+        self._end()
         self.failed.emit(why)
-
-    def _clip_text(self) -> Optional[str]:
-        try:
-            return self.clip.text() if self.clip is not None else None
-        except Exception:
-            return None
