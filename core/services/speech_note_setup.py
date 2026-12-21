@@ -270,23 +270,22 @@ class SetupWorker(QThread):
                      timeout=60)
         if rc != 0:
             raise RuntimeError("Couldn't add Flathub")
-        self.progress.emit("Downloading Speech Note…", 0)
         logger.info("Speech Note: installing from Flathub")
+        # flatpak prints no percentages when it isn't writing to a terminal,
+        # and its byte counters include unpacking, so: a moving bar and the
+        # time so far.
         proc = subprocess.Popen(
             ["flatpak", "install", "--user", "-y", "--noninteractive", "flathub", APP_ID],
-            stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
-        buf = b""
-        while True:
-            chunk = proc.stdout.read(256)
-            if not chunk:
-                break
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        t0 = time.monotonic()
+        while proc.poll() is None:
             if self._stop:
                 proc.terminate()
                 raise _Stopped()
-            buf = (buf + chunk)[-2048:]
-            nums = re.findall(rb"(\d{1,3})%", buf)
-            if nums:
-                self.progress.emit("Downloading Speech Note…", min(100, int(nums[-1])) * 70 // 100)
+            secs = int(time.monotonic() - t0)
+            self.progress.emit(f"Downloading and installing Speech Note… {secs // 60}:{secs % 60:02d}",
+                               -1)
+            time.sleep(1)
         if proc.wait() != 0:
             raise RuntimeError("Speech Note didn't install from Flathub")
         logger.info("Speech Note: installed")
