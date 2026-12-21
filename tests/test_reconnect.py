@@ -207,3 +207,40 @@ class TestAutoReconnectKeepsTrying:
         app = self._app()
         HandsFreeApp._reconnect_device(app, "/dev/AA", HandsFreeApp.RECONNECT_TRIES, 1)
         assert app.connects == ["/dev/AA"] and app.scheduled == []
+
+
+class TestConnectAtStartup:
+    def _app(self, paired, known, **extra):
+        attrs = dict(_current_device_path=None, _manual_disconnect=False,
+                     _hfp=MagicMock(), _cfg=MagicMock())
+        attrs.update(extra)
+        app = _app(**attrs)
+        app._hfp.get_paired_devices.return_value = [{"path": p} for p in paired]
+        app._cfg.bluetooth.known_devices = [{"path": p, "name": p} for p in known]
+        app.scheduled = []
+        app._schedule_reconnect = lambda p, d=3.0, a=1: app.scheduled.append(p)
+        return app
+
+    def test_connects_to_the_last_phone_still_paired(self):
+        app = self._app(paired=["/dev/A", "/dev/B"], known=["/dev/B", "/dev/A", "/dev/GONE"])
+        HandsFreeApp._connect_at_startup(app)
+        assert app.scheduled == ["/dev/A"]
+
+    def test_nothing_when_already_connected_or_no_known_phone(self):
+        app = self._app(paired=["/dev/A"], known=["/dev/A"], _current_device_path="/dev/A")
+        HandsFreeApp._connect_at_startup(app)
+        assert app.scheduled == []
+        app = self._app(paired=["/dev/A"], known=[])
+        HandsFreeApp._connect_at_startup(app)
+        assert app.scheduled == []
+
+
+def test_remember_device_keeps_the_latest_last(tmp_path, monkeypatch):
+    import core.config as C
+    monkeypatch.setattr(C, "CONFIG_DIR", tmp_path)
+    cfg = C.Config()
+    cfg.bluetooth.known_devices = []
+    cfg.remember_device("/dev/A", "A", "a")
+    cfg.remember_device("/dev/B", "B", "b")
+    cfg.remember_device("/dev/A", "A", "a")
+    assert [d["path"] for d in cfg.bluetooth.known_devices] == ["/dev/B", "/dev/A"]

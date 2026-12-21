@@ -249,11 +249,15 @@ call_popup_timeout_seconds = 30
         set_config_value("dial", "region", self.dial.region)
 
     def remember_device(self, path: str, name: str, address: str):
-        """Add or update a device in the known_devices list and persist it."""
+        """Add or update a device in the known_devices list and persist it.
+        The list is kept in order of use: the last entry is the phone that
+        connected most recently (OmniHook connects to it at startup)."""
         for d in self.bluetooth.known_devices:
             if d.get("path") == path:
                 d["name"] = name
                 d["address"] = address
+                self.bluetooth.known_devices.remove(d)
+                self.bluetooth.known_devices.append(d)
                 self._save_known_devices()
                 return
         self.bluetooth.known_devices.append({"path": path, "name": name, "address": address})

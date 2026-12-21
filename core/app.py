@@ -297,6 +297,12 @@ class HandsFreeApp(QObject):
             # Delay first refresh so the GLib/D-Bus thread has time to set up _bus
             from PyQt6.QtCore import QTimer
             QTimer.singleShot(1500, self._refresh_devices)
+            # The phone usually connects by itself, but not after the computer
+            # restarts (it gave up while the computer was off): then connect
+            # to the last phone used.
+            t = threading.Timer(self.STARTUP_CONNECT_S, self._connect_at_startup)
+            t.daemon = True
+            t.start()
         except Exception as e:
             logger.exception("Failed to start Bluetooth HFP: %s", e)
             self._hfp = None
@@ -1377,6 +1383,25 @@ class HandsFreeApp(QObject):
         if not self._hfp:
             return
         threading.Thread(target=self._refresh_devices_thread, daemon=True).start()
+
+    STARTUP_CONNECT_S = 6.0
+
+    def _connect_at_startup(self):
+        """Timer thread: if no phone connected by itself, auto-reconnect to the
+        phone used last (if it is still paired)."""
+        if self._current_device_path or self._manual_disconnect or not self._hfp:
+            return
+        try:
+            paired = {d["path"] for d in self._hfp.get_paired_devices()}
+        except Exception as e:
+            logger.debug("Startup connect: could not list devices: %s", e)
+            return
+        known = [d for d in self._cfg.bluetooth.known_devices if d.get("path") in paired]
+        if not known:
+            return
+        last = known[-1]
+        logger.info("No phone connected at startup — connecting to %s", last.get("name") or "the last phone")
+        self._schedule_reconnect(last["path"], 0.1)
 
     def _refresh_devices_thread(self):
         try:
