@@ -22,6 +22,10 @@ def _no_speech_note(monkeypatch):
     """Tests never start or talk to the real Speech Note."""
     from core.services import dictation
     monkeypatch.setattr(dictation.SpeechNoteBus, "installed", lambda self: False)
+    from core.services import speech_note_setup as sn
+    monkeypatch.setattr(sn, "status", lambda: sn.UNAVAILABLE)
+    monkeypatch.setattr(sn, "flatpak_installed", lambda: False)
+    monkeypatch.setattr(sn, "download_size", lambda: "")
 
 
 @pytest.fixture(autouse=True)

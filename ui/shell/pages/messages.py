@@ -233,6 +233,12 @@ class MessagesPage(QWidget):
         self.dictation.phase_changed.connect(self._on_dictation)
         self.dictation.text.connect(self._insert_text)
         self.dictation.failed.connect(self._dictation_failed)
+        # Not set up yet: the button offers to download and set up Speech Note.
+        from core.services import speech_note_setup as sn
+        self._setup = sn.controller()
+        self._setup.progress.connect(self._setup_progress)
+        self._setup.finished.connect(self._setup_finished)
+        self._can_setup = bool(shutil.which("flatpak"))
         self._in_conv = False
         self._chime_stop = True                # a call cancelling it stays silent
         self.call_btn = QPushButton("Call")
@@ -288,7 +294,8 @@ class MessagesPage(QWidget):
 
     # ── dictation ────────────────────────────────────────────────────────────
     def _update_mic(self):
-        show = (self.dictation.available and self.page is not None and self._in_conv)
+        show = ((self.dictation.available or self._can_setup)
+                and self.page is not None and self._in_conv)
         self.dictate_bar.setVisible(show)
         in_call = self.ctx.state.in_call
         self.mic_btn.setEnabled(not in_call)
@@ -330,6 +337,18 @@ class MessagesPage(QWidget):
         return bar
 
     def _mic_clicked(self):
+        from core.services import speech_note_setup as sn
+        if self._setup.busy:
+            self.mic_btn.setChecked(False)
+            return
+        if self.dictation.phase in ("idle", "off"):
+            st = sn.status()
+            if st != sn.READY:
+                self.mic_btn.setChecked(False)
+                from ui.shell.pages.dictation_card import offer_setup
+                offer_setup(self, st)
+                return
+            self.dictation.refresh()
         if self.dictation.phase == "idle":
             from audio import chime
             chime.play("start")
@@ -378,6 +397,20 @@ class MessagesPage(QWidget):
 
     def _dictation_failed(self, why: str):
         self._note_for_a_while(why, 15000)
+        from core.services import dictation as d
+        if why == d.ACTIONS_OFF_HELP:
+            from ui.shell.pages.dictation_card import offer_setup
+            offer_setup(self)
+
+    def _setup_progress(self, text: str, pct: int):
+        self.dictate_note.setWordWrap(False)
+        self.dictate_note.setText((text or "Setting up…") + (f" {pct}%" if 0 <= pct < 100 else ""))
+
+    def _setup_finished(self, ok: bool, msg: str):
+        self.dictation.refresh()
+        self._update_mic()
+        self._note_for_a_while("Dictation is ready: click Dictate message and talk" if ok else msg,
+                               10000)
 
     def _note_for_a_while(self, text: str, ms: int = 6000):
         self.dictate_note.setText(text)

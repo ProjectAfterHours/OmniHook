@@ -176,6 +176,11 @@ class Dictation(QObject):
         self._timer = QTimer(self, interval=POLL_MS)
         self._timer.timeout.connect(self._tick)
 
+    def refresh(self):
+        """After Speech Note was installed or removed."""
+        if not self.active:
+            self._set("idle" if self.bus.installed() else "off")
+
     @property
     def available(self) -> bool:
         return self.phase != "off"
