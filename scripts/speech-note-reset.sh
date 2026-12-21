@@ -37,9 +37,22 @@ if [[ "${1:-}" == "--restore" ]]; then
 fi
 
 if [[ -d "$ASIDE" ]]; then
-    echo "There's already a set-aside folder: $ASIDE"
-    echo "Run with --restore first, or move it yourself."
-    exit 1
+    # Your original data is already set aside, so this is a repeat test: the
+    # current data folder was made by the last test set-up.
+    echo "Your original Speech Note data is already set aside at $ASIDE (kept)."
+    echo "This will:"
+    flatpak info "$APP" >/dev/null 2>&1 && echo "  - close and uninstall Speech Note (Flatpak, just for you)"
+    [[ -d "$DATA" ]] && echo "  - PERMANENTLY DELETE the data the last test made: $DATA ($(du -sh "$DATA" | cut -f1): its settings, speech model and note, including anything dictated since)"
+    read -r -p "Continue? [y/N] " ok
+    [[ "$ok" == [yY]* ]] || { echo "Nothing changed."; exit 0; }
+    stop_it
+    flatpak info "$APP" >/dev/null 2>&1 && flatpak uninstall --user -y --noninteractive "$APP"
+    [[ -d "$DATA" ]] && rm -rf "$DATA"
+    echo
+    flatpak info "$APP" >/dev/null 2>&1 && echo "Still installed (system-wide?): check flatpak list" || echo "Speech Note: not installed"
+    echo "Test data: deleted. Original data: still set aside at $ASIDE"
+    echo "To undo the whole test later: scripts/speech-note-reset.sh --restore"
+    exit 0
 fi
 
 echo "This will:"
