@@ -165,3 +165,26 @@ def test_phone_opened_link_is_used_without_waiting(monkeypatch):
     assert time.monotonic() - t0 < 0.5
     assert m._bridge.started_fd == [fd] and m._bridge.started_here == []
     a.close(); b.close()
+
+
+def test_stuck_connect_gives_up_and_dumps_threads(monkeypatch, tmp_path, caplog):
+    m = manager(monkeypatch)
+    release = threading.Event()
+    m._bridge.start = lambda **kw: release.wait(5) or False     # hangs like at 08:54
+    monkeypatch.setattr(m, "CONNECT_LIMIT_S", 0.2)
+    dumped = []
+    monkeypatch.setattr(am, "_dump_threads", lambda: dumped.append(1) or "crash.log")
+    t0 = time.monotonic()
+    with caplog.at_level("ERROR"):
+        m._connect_from_here(m.CODEC_MSBC)
+    release.set()
+    assert time.monotonic() - t0 < 2
+    assert dumped == [1] and "stuck" in caplog.text and not m._active
+
+
+def test_dump_threads_writes_stacks(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    (tmp_path / ".config" / "omnihook").mkdir(parents=True)
+    path = am._dump_threads()
+    text = open(path).read()
+    assert "Stuck call audio" in text and "test_dump_threads_writes_stacks" in text

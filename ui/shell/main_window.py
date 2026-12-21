@@ -83,6 +83,26 @@ class ShellWindow(QWidget):
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
+    def _gpu_from_start(self):
+        """With Messages set up, draw this window with the GPU from the start:
+        otherwise Qt rebuilds the whole window when Messages' web view first
+        appears, and it blinks. A hidden 1-pixel GPU widget does that for this
+        window only; menus and other pop-ups keep the normal drawing (forcing
+        the GPU for every window made menus show a blown-up first frame)."""
+        from PyQt6.QtGui import QGuiApplication as _QGA
+        if _QGA.platformName() in ("offscreen", "minimal"):
+            return
+        try:
+            from core.config import load_pref
+            if not load_pref("messages_enabled", False):
+                return
+            from PyQt6.QtOpenGLWidgets import QOpenGLWidget
+            self._gpu_anchor = QOpenGLWidget(self)
+            self._gpu_anchor.setFixedSize(1, 1)
+            self._gpu_anchor.hide()
+        except Exception as e:
+            logger.debug("GPU drawing not set up: %s", e)
+
     def __init__(self, store, state: AppState, cfg, parent=None):
         super().__init__(parent)
         self.state = state
@@ -93,6 +113,7 @@ class ShellWindow(QWidget):
         if _ICON.exists():
             self.setWindowIcon(QIcon(str(_ICON)))
         self.setMinimumSize(560, 480)
+        self._gpu_from_start()
 
         # Theme
         mode = cfg.ui.theme_mode or normalise_mode(cfg.ui.theme)

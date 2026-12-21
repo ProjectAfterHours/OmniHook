@@ -126,6 +126,11 @@ def _enable_crash_traces():
         f = open(os.path.join(d, "crash.log"), "a", buffering=1)
         f.write(f"--- OmniHook started {time.strftime('%Y-%m-%d %H:%M:%S')} pid {os.getpid()}\n")
         faulthandler.enable(file=f, all_threads=True)
+        # `kill -USR1 <pid>` writes every thread's stack here without stopping
+        # OmniHook: shows where it is stuck if it ever hangs.
+        import signal
+        if hasattr(signal, "SIGUSR1"):
+            faulthandler.register(signal.SIGUSR1, file=f, all_threads=True, chain=False)
         _enable_crash_traces.file = f          # keep it open for the life of the app
     except OSError:
         faulthandler.enable(all_threads=True)
@@ -156,12 +161,8 @@ def main():
     _QGA.setHighDpiScaleFactorRoundingPolicy(_Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     try:                       # Qt's web view (Messages) must load before the app starts
         from PyQt6 import QtWebEngineWidgets  # noqa: F401
-        from core.config import load_pref
-        if load_pref("messages_enabled", False):
-            # Draw windows with the GPU from the start. Otherwise Qt rebuilds
-            # the whole window when Messages' web view first appears in it,
-            # and the window blinks.
-            os.environ.setdefault("QT_WIDGETS_RHI", "1")
+        # (The main window draws with the GPU from the start when Messages is
+        # set up, so it doesn't blink: see MainWindow._gpu_from_start.)
     except Exception:
         pass
     qt_app = QApplication(sys.argv)

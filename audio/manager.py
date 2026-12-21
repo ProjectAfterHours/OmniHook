@@ -231,20 +231,42 @@ class AudioManager:
                        "from this computer", why)
         self._connect_from_here(codec)
 
+    # Opening call audio from here normally takes a second or two (8 tries of
+    # up to 1 s at most). Past this, it is stuck: say so, with every thread's
+    # stack in crash.log, instead of hanging silently.
+    CONNECT_LIMIT_S = 15.0
+
     def _connect_from_here(self, codec: int):
         logger.info("Connecting call audio (SCO) from our side")
-        try:
-            ok = self._bridge.start(
-                device_path=self._device_path,
-                codec=codec,
-                output_sink=self._call_output_sink,
-                input_source=self._call_input_source,
-                bus=self._dbus_bus,
-                adapter_addr=self._adapter_addr,
-            )
-        except Exception as e:
-            logger.error("SCO bridge raised an exception: %s", e, exc_info=True)
+        result: dict = {}
+
+        def run():
+            try:
+                result["ok"] = self._bridge.start(
+                    device_path=self._device_path,
+                    codec=codec,
+                    output_sink=self._call_output_sink,
+                    input_source=self._call_input_source,
+                    bus=self._dbus_bus,
+                    adapter_addr=self._adapter_addr,
+                )
+            except Exception as e:
+                result["error"] = e
+
+        worker = threading.Thread(target=run, daemon=True, name="SCO-Connect")
+        worker.start()
+        worker.join(self.CONNECT_LIMIT_S)
+        if worker.is_alive():
+            where = _dump_threads()
+            logger.error("Call audio: opening the link from this computer is stuck after %.0f s "
+                         "— giving up on it for this call%s", self.CONNECT_LIMIT_S,
+                         f" (thread stacks in {where})" if where else "")
             return
+        if "error" in result:
+            e = result["error"]
+            logger.error("SCO bridge raised an exception: %s", e, exc_info=e)
+            return
+        ok = result.get("ok", False)
 
         if ok:
             self._active = True
@@ -297,3 +319,21 @@ class AudioManager:
             subprocess.run(cmd, check=False, timeout=5, capture_output=True)
         except Exception as e:
             logger.debug("Audio command error %s: %s", cmd, e)
+
+
+
+def _dump_threads() -> str:
+    """Write every thread's Python stack to ~/.config/omnihook/crash.log and
+    return its path ("" if that failed). Read-only: nothing is stopped."""
+    import faulthandler
+    import time
+    path = os.path.expanduser("~/.config/omnihook/crash.log")
+    try:
+        with open(path, "a") as fh:
+            fh.write(f"--- Stuck call audio {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            fh.flush()
+            faulthandler.dump_traceback(file=fh, all_threads=True)
+        return path
+    except Exception as e:
+        logger.debug("Could not write thread stacks: %s", e)
+        return ""
