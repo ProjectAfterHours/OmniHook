@@ -49,6 +49,7 @@ class _Bridge(QObject):
     sig_sync_started = pyqtSignal()
     sig_sync_done = pyqtSignal(int)         # number of contacts synced
     sig_sync_error = pyqtSignal(str)        # human-readable error message
+    sig_sync_paused = pyqtSignal()          # stopped for a call; runs again after it
     sig_devices_ready = pyqtSignal(object)  # list[dict] of paired devices
     sig_dial_error = pyqtSignal()
     sig_bt_powered = pyqtSignal(bool)       # True = adapter on, False = off
@@ -237,6 +238,8 @@ class HandsFreeApp(QObject):
             "connection", Connection.DISCONNECTED if not self._current_device_path
             else Connection.CONNECTED))
         b.sig_sync_started.connect(lambda: self._state.update("sync", running=True, last_error=""))
+        b.sig_sync_paused.connect(lambda: self._state.update("sync", running=False))
+        self._state.changed.connect(self._on_call_state_for_sync)
         b.sig_devices_ready.connect(lambda devs: self._state.set("devices", list(devs)))
         b.sig_bt_powered.connect(self._on_bt_powered_state)
         b.sig_indicator.connect(self._on_indicator)
@@ -338,6 +341,40 @@ class HandsFreeApp(QObject):
                 daemon=True,
                 name="PBAP-Sync",
             ).start()
+
+    # ── Contact sync steps aside for calls ───────────────────────────────────
+    # Copying contacts keeps the Bluetooth link busy; a call that starts then
+    # can't get HD audio (the phone falls back to standard voice for the rest
+    # of the connection). So a call stops the sync, and it runs again after.
+
+    SYNC_AFTER_CALL_S = 5.0
+
+    def _stop_sync_for_call(self):
+        """Any thread: a call is starting — stop a contact sync in progress."""
+        client = getattr(self, "_pbap_client", None)
+        if client is not None and not client.cancelled:
+            logger.info("Contact sync paused for the call — it will finish after the call")
+            client.cancel()
+
+    def _sync_paused_for_call(self):
+        """Sync thread: the sync stopped (or didn't start) because of a call."""
+        self._sync_after_call = True
+        self._bridge.sig_sync_paused.emit()
+
+    def _on_call_state_for_sync(self, name: str):
+        if name != "call":
+            return
+        if self._state.in_call:
+            self._stop_sync_for_call()
+        elif getattr(self, "_sync_after_call", False) and self._current_device_path:
+            self._sync_after_call = False
+            path = self._current_device_path
+            logger.info("Call over — finishing the contact sync in %.0f s", self.SYNC_AFTER_CALL_S)
+            t = threading.Timer(self.SYNC_AFTER_CALL_S, lambda: (
+                not self._state.in_call and self._current_device_path == path
+                and self._pbap_sync_thread(path)))
+            t.daemon = True
+            t.start()
 
     def _should_sync(self) -> bool:
         """Only sync if we haven't synced in the last hour — prevents reconnect loop spam."""
@@ -1163,6 +1200,7 @@ class HandsFreeApp(QObject):
         self._state.set("last_dialled", number)
         self._ring_number = number   # so _on_call_active has the right number
         logger.info("Dialing: %s", number)
+        self._stop_sync_for_call()
         self._hfp.dial(number, self._current_device_path)
         self._ringer.start(self._ringer.OUTGOING)
 
@@ -1476,7 +1514,11 @@ class HandsFreeApp(QObject):
             last_error: str = ""
 
             for attempt in range(1, MAX_ATTEMPTS + 1):
+                if self._state.in_call:
+                    self._sync_paused_for_call()
+                    return
                 client = PBAPClient()
+                self._pbap_client = client
                 try:
                     # ── Connect ───────────────────────────────────────────
                     try:
@@ -1509,6 +1551,9 @@ class HandsFreeApp(QObject):
                         logger.warning("PBAP attempt %d/%d failed: %s", attempt, MAX_ATTEMPTS, e)
                         continue
 
+                    if client.cancelled:
+                        self._sync_paused_for_call()
+                        return
                     # A pull with no pictures at all (while we have some) is more
                     # likely a phone/obexd hiccup than every picture removed:
                     # keep the saved ones rather than clearing them.
@@ -1529,17 +1574,25 @@ class HandsFreeApp(QObject):
                         if new_calls:
                             logger.info("PBAP: imported %d new call log entries", new_calls)
                     except Exception as e:
-                        logger.warning("PBAP: call log sync failed (non-fatal): %s", e)
+                        if not client.cancelled:
+                            logger.warning("PBAP: call log sync failed (non-fatal): %s", e)
 
                     self._last_sync_time = time.monotonic()
                     self._bridge.sig_sync_done.emit(count)
                     return  # ── success ──
 
                 except Exception as e:
+                    if client.cancelled:
+                        self._sync_paused_for_call()
+                        return
                     last_error = str(e)
                     logger.warning("PBAP attempt %d/%d unexpected error: %s", attempt, MAX_ATTEMPTS, e)
                 finally:
                     client.disconnect()
+                    self._pbap_client = None
+                if client.cancelled:
+                    self._sync_paused_for_call()
+                    return
 
                 if attempt < MAX_ATTEMPTS:
                     time.sleep(3 * attempt)  # 3s, 6s backoff

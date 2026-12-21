@@ -48,6 +48,14 @@ class PBAPClient:
         self._session_path: Optional[str] = None
         self._session_bus = None
         self._pbap_iface = None
+        self.cancelled = False
+
+    def cancel(self):
+        """Stop a sync in progress (from any thread): a call needs the
+        Bluetooth link to itself, or the phone can't open HD call audio.
+        Closing the session ends the transfer; the waiting code then stops."""
+        self.cancelled = True
+        self.disconnect()
 
     def _get_session_bus(self):
         if self._session_bus is None:
@@ -517,6 +525,8 @@ class PBAPClient:
         last_size = -1
 
         while time.monotonic() < deadline:
+            if self.cancelled:
+                raise RuntimeError("PBAP transfer stopped for a call")
             try:
                 transfer_obj = bus.get_object(OBEX_BUS_NAME, transfer_path)
                 props_iface = dbus.Interface(
