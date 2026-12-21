@@ -9,6 +9,7 @@ phone, you can dial by typing a name or by saying it, and your texts are a
 click away in the same window.
 
 Built for Ubuntu and GNOME, and developed with a Google Pixel.
+A [ProjectAfterHours](https://github.com/ProjectAfterHours) production.
 
 ![OmniHook's Contacts page: search, favorites and a contact's recent calls](docs/screenshots/contacts.png)
 
@@ -271,11 +272,19 @@ tests/               Test suite (pytest)
 
 ## Credits
 
-OmniHook began as a fork of
+OmniHook is designed and built by
+[ProjectAfterHours](https://github.com/ProjectAfterHours).
+
+It started as a fork of
 [HandsFree for Linux](https://github.com/PavelTarlev1/handsfree-linux) by
-Pavel Tarlev, which provided the original Bluetooth hands-free connection,
-contact sync and call log. Thank you, Pavel. Other third-party notices:
-[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Pavel Tarlev (MIT License), whose Bluetooth hands-free connection, contact sync
+and call log were its starting point. Since then OmniHook has been largely
+rewritten and has grown well beyond it: a new interface, HD voice, automatic
+reconnection, Messages, dictation, voice dialing, packaging and much more. The
+original project isn't involved in OmniHook, so please report issues
+[here](https://github.com/ProjectAfterHours/OmniHook/issues).
+
+Other third-party notices: [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 ## License
 
