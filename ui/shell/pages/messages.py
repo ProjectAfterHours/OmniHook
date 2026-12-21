@@ -160,6 +160,27 @@ _OPEN_JS = r"""
 """
 
 
+# Types dictated text into Google's message box, as if typed (so the page's
+# Send button notices it), after what's already there. False: no box open.
+_INSERT_JS = r"""
+(function (t) {
+  var box = document.querySelector(
+      'mws-message-compose textarea, mws-message-compose [contenteditable="true"], ' +
+      'mws-autosize-textarea textarea');
+  if (!box) return false;
+  box.focus();
+  var cur = (box.value !== undefined) ? box.value : box.textContent;
+  if (cur && !/\s$/.test(cur)) t = ' ' + t;
+  if (box.setSelectionRange) { var n = box.value.length; box.setSelectionRange(n, n); }
+  if (!document.execCommand('insertText', false, t)) {
+    if (box.value !== undefined) box.value += t; else box.textContent += t;
+    box.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+  return true;
+})(%s)
+"""
+
+
 if HAVE_WEB:
     from PyQt6.QtWebEngineCore import QWebEngineUrlRequestInterceptor
 
@@ -206,6 +227,23 @@ class MessagesPage(QWidget):
         self._peer = ""                            # the open conversation's name or number
         v = page_layout(self, spacing=12)
         head = PageHeader("Messages")
+        # Dictation (Speech Note): talk, the words appear in the message box.
+        from core.services.dictation import Dictation
+        from PyQt6.QtGui import QGuiApplication
+        self.dictation = Dictation(QGuiApplication.clipboard(), parent=self)
+        self.dictation.phase_changed.connect(self._on_dictation)
+        self.dictation.text.connect(self._insert_text)
+        self.dictation.failed.connect(self._dictation_failed)
+        self.dictate_note = label("", "muted")
+        self.dictate_note.hide()
+        head.row.addWidget(self.dictate_note)
+        self.mic_btn = IconButton("mic", "Dictate a message (Speech Note)",
+                                  checked_role="accent")
+        self.mic_btn.setCheckable(True)
+        self.mic_btn.clicked.connect(self._mic_clicked)
+        self.mic_btn.hide()
+        head.row.addWidget(self.mic_btn)
+        self._in_conv = False
         self.call_btn = QPushButton("Call")
         self.call_btn.setProperty("kind", "primary")
         from ui.design import icons
@@ -250,6 +288,56 @@ class MessagesPage(QWidget):
     def _on_state(self, name: str):
         if name == "messages_text" and self.ctx.state.messages_text:
             self._apply_text(*self.ctx.state.messages_text)
+        elif name == "call":
+            if self.ctx.state.in_call:
+                self.dictation.cancel()        # the call needs the mic
+            self._update_mic()
+
+    # ── dictation ────────────────────────────────────────────────────────────
+    def _update_mic(self):
+        show = (self.dictation.available and self.page is not None and self._in_conv)
+        self.mic_btn.setVisible(show)
+        in_call = self.ctx.state.in_call
+        self.mic_btn.setEnabled(not in_call)
+        if in_call:
+            self.mic_btn.setToolTip("Dictation is off during a call")
+        elif not self.dictation.active:
+            self.mic_btn.setToolTip("Dictate a message (Speech Note)")
+        if not show and self.dictation.active:
+            self.dictation.cancel()
+
+    def _mic_clicked(self):
+        self.dictation.toggle()
+        self.mic_btn.setChecked(self.dictation.active)
+
+    def _on_dictation(self, phase: str):
+        self.mic_btn.setChecked(phase in ("starting", "listening", "finishing"))
+        text = {"starting": "Starting Speech Note…", "listening": "Listening… click to stop",
+                "finishing": "Writing it down…"}.get(phase, "")
+        self.dictate_note.setText(text)
+        self.dictate_note.setVisible(bool(text))
+        self.mic_btn.setToolTip({"listening": "Stop dictating",
+                                 "starting": "Cancel"}.get(phase, "Dictate a message (Speech Note)"))
+
+    def _insert_text(self, text: str):
+        if self.page is None:
+            return
+        if self.view is not None:
+            self.view.setFocus()
+        self.page.runJavaScript(_INSERT_JS % json.dumps(text), 0, self._inserted)
+
+    def _inserted(self, ok):
+        if not ok:
+            # No message box (Google changed its page?): the words stay copied.
+            logger.info("Dictation: no message box found, text left on the clipboard")
+            self.dictate_note.setText("Couldn't find the message box: paste with Ctrl+V")
+            self.dictate_note.show()
+            QTimer.singleShot(6000, lambda: self.dictation.active or self.dictate_note.hide())
+
+    def _dictation_failed(self, why: str):
+        self.dictate_note.setText(why)
+        self.dictate_note.show()
+        QTimer.singleShot(6000, lambda: self.dictation.active or self.dictate_note.hide())
 
     def _apply_text(self, font: str, size: int):
         """Use this font and size now, and on every later load of the page."""
@@ -438,7 +526,9 @@ class MessagesPage(QWidget):
     def _read_peer(self):
         if self.page is None:
             return
-        if not in_conversation(self.page.url().path()):
+        self._in_conv = in_conversation(self.page.url().path())
+        self._update_mic()
+        if not self._in_conv:
             self._peer_tries = 0
             self._set_peer("")
             return
@@ -521,6 +611,8 @@ class MessagesPage(QWidget):
         self.intro.show()
         self.more.hide()
         self.call_btn.hide()
+        self._in_conv = False
+        self._update_mic()
         self.ctx.state.set("unread_messages", 0)
         # The profile's files are released once Chromium lets go of them.
         QTimer.singleShot(1500, lambda: shutil.rmtree(PROFILE_DIR, ignore_errors=True))

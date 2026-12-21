@@ -18,6 +18,13 @@ def _no_messages_web(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_speech_note(monkeypatch):
+    """Tests never start or talk to the real Speech Note."""
+    from core.services import dictation
+    monkeypatch.setattr(dictation.SpeechNoteBus, "installed", lambda self: False)
+
+
+@pytest.fixture(autouse=True)
 def _private_config(tmp_path, monkeypatch):
     """Tests never read or write the real settings folder (~/.config/omnihook):
     config.toml, prefs.json, known_devices.json and the contacts database all
