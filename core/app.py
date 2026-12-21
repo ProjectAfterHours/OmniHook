@@ -326,6 +326,8 @@ class HandsFreeApp(QObject):
         adapter_addr = self._get_adapter_address()
         bus = getattr(self._hfp, "_bus", None)
         self._audio.set_call_context(device_path, adapter_addr, bus)
+        if self._hfp is not None:
+            self._audio.request_audio = lambda p=device_path: self._hfp.request_audio(p)
         self._bridge.sig_connected.emit(device_path, name)
         if self._cfg.pbap.sync_on_connect and self._should_sync():
             threading.Thread(

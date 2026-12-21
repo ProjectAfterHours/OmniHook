@@ -188,3 +188,27 @@ def test_dump_threads_writes_stacks(monkeypatch, tmp_path):
     path = am._dump_threads()
     text = open(path).read()
     assert "Stuck call audio" in text and "test_dump_threads_writes_stacks" in text
+
+
+def test_asks_the_phone_first_and_uses_its_link(monkeypatch):
+    m = manager(monkeypatch)
+    monkeypatch.setattr(m, "PHONE_LINK_WAIT_S", 0.05)
+    asked = []
+
+    def ask():
+        asked.append(1)
+        a, b = socket.socketpair()
+        threading.Timer(0.1, lambda: m._on_sco_accepted(os.dup(a.fileno()), m.CODEC_CVSD)).start()
+    m.request_audio = ask
+    m.on_call_started(m.CODEC_MSBC)
+    assert asked == [1]
+    assert len(m._bridge.started_fd) == 1 and m._bridge.started_here == []
+
+
+def test_opens_from_here_with_the_codec_the_phone_picked_meanwhile(monkeypatch):
+    m = manager(monkeypatch)
+    monkeypatch.setattr(m, "PHONE_LINK_WAIT_S", 0.05)
+    monkeypatch.setattr(m, "ASK_PHONE_WAIT_S", 0.2)
+    m.request_audio = lambda: m.set_codec(m.CODEC_CVSD)     # phone answers +BCS: 1, no link
+    m.on_call_started(m.CODEC_MSBC)
+    assert m._bridge.started_here == [m.CODEC_CVSD]

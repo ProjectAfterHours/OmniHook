@@ -79,6 +79,7 @@ class AudioManager:
     def set_codec(self, codec: int):
         """Record the codec chosen by the phone (+BCS). Called from the SLC thread."""
         self._codec = codec
+        self._codec_picks = getattr(self, "_codec_picks", 0) + 1
 
     # ── Phone-initiated SCO ───────────────────────────────────────────────────
 
@@ -177,6 +178,7 @@ class AudioManager:
             self._call_wanted = True
             self._recovered = False
             self._call_codec = codec
+            picks_at_start = getattr(self, "_codec_picks", 0)
 
         # Preferred: the link the phone opened itself (wait briefly for it).
         if self._pending_evt.wait(timeout=self.PHONE_LINK_WAIT_S):
@@ -197,7 +199,51 @@ class AudioManager:
                         return
         if self._bridge.is_running:
             return   # accepted while we were waiting
+        if self._ask_phone_for_audio():
+            return
+        # The phone may have picked a different codec (+BCS) since the call
+        # started: the link we open must match it, or the call is silent.
+        with self._lock:
+            if getattr(self, "_codec_picks", 0) != picks_at_start:
+                codec = self._codec
+            self._call_codec = codec
         self._connect_from_here(codec)
+
+    # Asking the phone (AT+BCC) is how HFP 1.6+ expects a hands-free unit to get
+    # call audio. Opening the link ourselves right away collided with the
+    # phone opening its own (seen on an answered incoming call): neither link
+    # came up and the phone kept the audio. Give the phone this long first.
+    ASK_PHONE_WAIT_S = 4.0
+    request_audio = None          # set by the app: sends AT+BCC to the phone
+
+    def _ask_phone_for_audio(self) -> bool:
+        """Ask the phone to open call audio; True if it did (we accepted it)."""
+        import time as _time
+        ask = self.request_audio
+        if ask is None:
+            return False
+        logger.info("Asking the phone to open the call audio")
+        try:
+            ask()
+        except Exception as e:
+            logger.debug("Could not ask the phone for audio: %s", e)
+            return False
+        deadline = _time.monotonic() + self.ASK_PHONE_WAIT_S
+        while _time.monotonic() < deadline:
+            with self._lock:
+                if not self._call_wanted:
+                    return True               # call ended meanwhile: nothing to do
+            if self._bridge.is_running:
+                logger.info("The phone opened the call audio")
+                return True
+            if self._pending_evt.wait(timeout=0.1):
+                fd, pcodec = self._take_pending()
+                if fd >= 0 and self._start_fd(fd, pcodec):
+                    logger.info("The phone opened the call audio")
+                    return True
+        logger.info("The phone didn't open the call audio within %.0f s — opening it from here",
+                    self.ASK_PHONE_WAIT_S)
+        return False
 
     # How long to wait for the phone to open the call-audio link itself before
     # opening it from here. A phone that opens it does so within the same

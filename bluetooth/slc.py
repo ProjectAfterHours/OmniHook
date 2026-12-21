@@ -145,6 +145,11 @@ class SLCConnection:
     def hangup(self):
         self._send(AT.cmd_hangup())
 
+    def request_audio(self):
+        """Ask the phone to open the call audio itself (AT+BCC, HFP 1.6+): it
+        then picks the codec (+BCS) and opens the link the way it expects."""
+        self._send(AT.cmd_bcc())
+
     def dial(self, number: str):
         self._dialing = True
         self._send(AT.cmd_dial(number))

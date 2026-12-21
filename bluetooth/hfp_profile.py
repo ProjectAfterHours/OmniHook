@@ -303,6 +303,11 @@ class HfpProfileManager:
         if slc:
             slc.answer()
 
+    def request_audio(self, device_path: Optional[str] = None):
+        slc = self.get_active_slc(device_path)
+        if slc:
+            slc.request_audio()
+
     def reject(self, device_path: Optional[str] = None):
         slc = self.get_active_slc(device_path)
         if slc:
