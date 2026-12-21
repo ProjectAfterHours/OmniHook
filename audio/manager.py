@@ -137,9 +137,14 @@ class AudioManager:
             info["transport"] = self._transport
         return info
 
+    SPEAKER_METER_FLOOR_DB = -60.0
+    MIC_METER_FLOOR_DB = -40.0
+
     def take_levels(self) -> tuple[float, float]:
-        """Call audio levels for the meters, 0..1 on a decibel scale (−60 dB
-        to full): (what the phone sends to the speaker, what the mic sends)."""
+        """Call audio levels for the meters, 0..1 on a decibel scale up to full:
+        (what the phone sends to the speaker, what the mic sends). The mic
+        scale starts at −40 dB, not −60: echo cancellation leaves a faint trace
+        of the other side's voice, and it shouldn't look like you talking."""
         import math
         import time as _time
         # Several meters (call screen, compact window) may ask in the same
@@ -153,12 +158,12 @@ class AudioManager:
         except Exception:
             return 0.0, 0.0
 
-        def scale(peak: int) -> float:
+        def scale(peak: int, floor_db: float) -> float:
             if peak <= 0:
                 return 0.0
             db = 20 * math.log10(peak / 32768)
-            return max(0.0, min(1.0, (db + 60) / 60))
-        levels = (scale(rx), scale(tx))
+            return max(0.0, min(1.0, (db - floor_db) / -floor_db))
+        levels = (scale(rx, self.SPEAKER_METER_FLOOR_DB), scale(tx, self.MIC_METER_FLOOR_DB))
         self._levels_cache = (now, levels)
         return levels
 

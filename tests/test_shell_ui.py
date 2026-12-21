@@ -1651,3 +1651,17 @@ def test_bridge_measures_peaks_without_changing_audio():
     assert pcm == before and b._peak["tx"] == 2000
     b._running = True
     assert b.take_levels() == (0, 2000) and b.take_levels() == (0, 0)
+
+
+def test_mic_meter_ignores_faint_echo(monkeypatch):
+    import audio.manager as am
+    faint = int(32768 * 10 ** (-48 / 20))          # −48 dB: leftover echo
+
+    class B:
+        on_link_lost = None
+
+        def take_levels(self):
+            return faint, faint
+    monkeypatch.setattr(am, "SCOBridge", B)
+    spk, mic = am.AudioManager().take_levels()
+    assert spk > 0.1 and mic == 0.0
