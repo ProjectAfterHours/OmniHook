@@ -234,16 +234,8 @@ class MessagesPage(QWidget):
         self.dictation.phase_changed.connect(self._on_dictation)
         self.dictation.text.connect(self._insert_text)
         self.dictation.failed.connect(self._dictation_failed)
-        self.dictate_note = label("", "muted")
-        self.dictate_note.hide()
-        head.row.addWidget(self.dictate_note)
-        self.mic_btn = IconButton("mic", "Dictate a message (Speech Note)",
-                                  checked_role="accent")
-        self.mic_btn.setCheckable(True)
-        self.mic_btn.clicked.connect(self._mic_clicked)
-        self.mic_btn.hide()
-        head.row.addWidget(self.mic_btn)
         self._in_conv = False
+        self._chime_stop = True                # a call cancelling it stays silent
         self.call_btn = QPushButton("Call")
         self.call_btn.setProperty("kind", "primary")
         from ui.design import icons
@@ -260,6 +252,7 @@ class MessagesPage(QWidget):
         self.body = QVBoxLayout()
         self.body.setContentsMargins(0, 0, 0, 0)
         v.addLayout(self.body, 1)
+        v.addWidget(self._dictate_bar())
         self.intro = self._intro()
         self.body.addWidget(self.intro)
         # Shown instead of Google's page until the conversation list is there:
@@ -290,13 +283,14 @@ class MessagesPage(QWidget):
             self._apply_text(*self.ctx.state.messages_text)
         elif name == "call":
             if self.ctx.state.in_call:
+                self._chime_stop = False
                 self.dictation.cancel()        # the call needs the mic
             self._update_mic()
 
     # ── dictation ────────────────────────────────────────────────────────────
     def _update_mic(self):
         show = (self.dictation.available and self.page is not None and self._in_conv)
-        self.mic_btn.setVisible(show)
+        self.dictate_bar.setVisible(show)
         in_call = self.ctx.state.in_call
         self.mic_btn.setEnabled(not in_call)
         if in_call:
@@ -306,18 +300,66 @@ class MessagesPage(QWidget):
         if not show and self.dictation.active:
             self.dictation.cancel()
 
+    def _dictate_bar(self) -> QWidget:
+        """Under the conversation, by Google's message box: Dictate, a level
+        meter while listening, and what's happening."""
+        from audio.mic_level import MicLevel
+        from ui.shell.components.controls import LevelBar
+        bar = QWidget()
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(12)
+        self.mic_btn = IconButton("mic", "Dictate a message (Speech Note)", kind="chip",
+                                  size=16, text="Dictate message", checked_role="accent")
+        self.mic_btn.setCheckable(True)
+        self.mic_btn.clicked.connect(self._mic_clicked)
+        row.addWidget(self.mic_btn)
+        self.mic_meter = LevelBar(bar)
+        self.mic_meter.setFixedSize(160, 4)
+        self.mic_meter.show()
+        self.mic_meter.setVisible(False)
+        row.addWidget(self.mic_meter, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.dictate_note = label("", "muted")
+        row.addWidget(self.dictate_note, 1)
+        self._mic_level = MicLevel()
+        self._meter_timer = QTimer(self, interval=50)
+        self._meter_timer.timeout.connect(lambda: self.mic_meter.push(self._mic_level.level))
+        bar.hide()
+        self.dictate_bar = bar
+        return bar
+
     def _mic_clicked(self):
+        if self.dictation.phase == "idle":
+            from audio import chime
+            chime.play("start")
+        self._chime_stop = True
         self.dictation.toggle()
         self.mic_btn.setChecked(self.dictation.active)
 
     def _on_dictation(self, phase: str):
+        listening = phase == "listening"
         self.mic_btn.setChecked(phase in ("starting", "listening", "finishing"))
-        text = {"starting": "Starting Speech Note…", "listening": "Listening… click to stop",
+        self.mic_btn.setText("Stop" if listening else "Dictate message")
+        text = {"starting": "Starting Speech Note…",
+                "listening": "Listening… pause or click Stop when you're done",
                 "finishing": "Writing it down…"}.get(phase, "")
         self.dictate_note.setText(text)
-        self.dictate_note.setVisible(bool(text))
         self.mic_btn.setToolTip({"listening": "Stop dictating",
                                  "starting": "Cancel"}.get(phase, "Dictate a message (Speech Note)"))
+        was = getattr(self, "_was_listening", False)
+        self._was_listening = listening
+        if listening:
+            self._mic_level.start()
+            self._meter_timer.start()
+            self.mic_meter.setVisible(True)
+        else:
+            self._mic_level.stop()
+            self._meter_timer.stop()
+            self.mic_meter.level = 0.0
+            self.mic_meter.setVisible(False)
+            if was and self._chime_stop:
+                from audio import chime
+                chime.play("stop")
 
     def _insert_text(self, text: str):
         if self.page is None:
@@ -330,14 +372,15 @@ class MessagesPage(QWidget):
         if not ok:
             # No message box (Google changed its page?): the words stay copied.
             logger.info("Dictation: no message box found, text left on the clipboard")
-            self.dictate_note.setText("Couldn't find the message box: paste with Ctrl+V")
-            self.dictate_note.show()
-            QTimer.singleShot(6000, lambda: self.dictation.active or self.dictate_note.hide())
+            self._note_for_a_while("Couldn't find the message box: paste with Ctrl+V")
 
     def _dictation_failed(self, why: str):
-        self.dictate_note.setText(why)
-        self.dictate_note.show()
-        QTimer.singleShot(6000, lambda: self.dictation.active or self.dictate_note.hide())
+        self._note_for_a_while(why, 15000)
+
+    def _note_for_a_while(self, text: str, ms: int = 6000):
+        self.dictate_note.setText(text)
+        self.dictate_note.setWordWrap(True)
+        QTimer.singleShot(ms, lambda: self.dictation.active or self.dictate_note.setText(""))
 
     def _apply_text(self, font: str, size: int):
         """Use this font and size now, and on every later load of the page."""

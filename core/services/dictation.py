@@ -32,6 +32,12 @@ FINISH_WAIT_S = 4          # after it goes idle, for the text to reach the clipb
 MAX_LISTEN_S = 120         # stops by itself after this
 POLL_MS = 300
 
+# Speech Note's answer when "Allow external applications to invoke actions"
+# is off in its Settings (it is off until turned on).
+ACTIONS_OFF = 10
+ACTIONS_OFF_HELP = ("Speech Note isn't allowing other apps to start dictation. In Speech Note, "
+                    "open Settings and turn on “Allow external applications to invoke actions”.")
+
 
 def new_part(before: str, now: str) -> str:
     """The newly dictated part of the clipboard text: Speech Note may put each
@@ -102,12 +108,17 @@ class SpeechNoteBus:
         except Exception:
             return None
 
-    def invoke(self, action: str) -> bool:
+    def invoke(self, action: str) -> int:
+        """0 when Speech Note took it; its error code (or -1: no answer) if not."""
         try:
             r = self._i().call("InvokeAction", action, {})
-            return not r.errorMessage()
+            if r.errorMessage():
+                return -1
+            args = r.arguments()
+            reply = args[0] if args and isinstance(args[0], dict) else {}
+            return int(reply.get("error", 0) or 0)
         except Exception:
-            return False
+            return -1
 
 
 class Dictation(QObject):
@@ -175,8 +186,7 @@ class Dictation(QObject):
                 self._fail("Speech Note didn't start")
                 return
         self._set("starting")
-        self._timer.start()
-        self._tick()
+        self._timer.start()                    # first try after the start chime
 
     def stop(self):
         """Done talking: Speech Note finishes the text, then it's typed in."""
@@ -201,11 +211,14 @@ class Dictation(QObject):
             if st == NOT_CONFIGURED:
                 self._fail("Speech Note has no speech-to-text model yet: add one in Speech Note")
             elif st == IDLE:
-                if self.bus.invoke("start-listening-clipboard"):
+                err = self.bus.invoke("start-listening-clipboard")
+                if err == 0:
                     self._waited = 0
                     self._set("listening")
+                elif err == ACTIONS_OFF:
+                    self._fail(ACTIONS_OFF_HELP)
                 else:
-                    self._fail("Speech Note didn't start listening")
+                    self._fail(f"Speech Note didn't start listening (error {err})")
             elif self._waited >= START_WAIT_S * 1000:
                 self._fail("Speech Note isn't ready")
         elif self.phase == "listening":

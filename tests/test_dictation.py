@@ -33,6 +33,7 @@ class FakeBus:
     def __init__(self, installed=True, running=True, state=d.IDLE):
         self._installed, self._running, self.st = installed, running, state
         self.actions, self.launched = [], 0
+        self.err = 0
 
     def installed(self):
         return self._installed
@@ -53,7 +54,7 @@ class FakeBus:
             self.st = 5
         elif action in ("stop-listening", "cancel"):
             self.st = d.IDLE
-        return True
+        return self.err
 
 
 def make(qapp, **kw):
@@ -83,6 +84,8 @@ def test_not_installed_is_off(qapp):
 def test_dictate_types_text_and_restores_clipboard(qapp):
     dic, bus, clip, got = make(qapp)
     dic.toggle()
+    assert dic.phase == "starting"            # waits for the start chime
+    dic._tick()
     assert dic.phase == "listening"
     assert bus.actions == ["start-listening-clipboard"]
     clip.setText("On my way")                 # Speech Note puts the words there
@@ -100,6 +103,7 @@ def test_dictate_types_text_and_restores_clipboard(qapp):
 def test_cumulative_clipboard_only_adds_new_words(qapp):
     dic, bus, clip, got = make(qapp)
     dic.start()
+    dic._tick()
     clip.setText("Running late")
     clip.setText("Running late be there at six")
     assert got == ["Running late", "be there at six"]
@@ -108,6 +112,7 @@ def test_cumulative_clipboard_only_adds_new_words(qapp):
 def test_launches_speech_note_when_not_running(qapp):
     dic, bus, clip, got = make(qapp, running=False)
     dic.start()
+    dic._tick()
     assert bus.launched == 1
     assert dic.phase == "listening"
 
@@ -128,12 +133,14 @@ def test_no_model_says_so(qapp):
     fails = []
     dic.failed.connect(fails.append)
     dic.start()
+    dic._tick()
     assert dic.phase == "idle" and "model" in fails[0]
 
 
 def test_cancel_throws_away_and_ignores_later_clipboard(qapp):
     dic, bus, clip, got = make(qapp)
     dic.start()
+    dic._tick()
     dic.cancel()
     assert bus.actions[-1] == "cancel" and dic.phase == "idle"
     clip.setText("something copied later")
@@ -143,6 +150,7 @@ def test_cancel_throws_away_and_ignores_later_clipboard(qapp):
 def test_clipboard_copied_by_person_meanwhile_is_kept(qapp):
     dic, bus, clip, got = make(qapp)
     dic.start()
+    dic._tick()
     clip.setText("Hello")
     dic.stop()
     clip._t = "copied by hand"                # changed without our notice
@@ -154,7 +162,37 @@ def test_clipboard_copied_by_person_meanwhile_is_kept(qapp):
 def test_stops_by_itself_after_a_pause(qapp):
     dic, bus, clip, got = make(qapp)
     dic.start()
+    dic._tick()
     dic._tick()                               # listening (state 5) seen
     bus.st = d.IDLE                           # Speech Note finished the sentence
     dic._tick()
     assert dic.phase == "finishing"
+
+
+def test_speech_note_refusing_actions_explains_the_setting(qapp):
+    dic, bus, clip, got = make(qapp)
+    bus.err = d.ACTIONS_OFF
+    fails = []
+    dic.failed.connect(fails.append)
+    dic.start()
+    dic._tick()
+    assert dic.phase == "idle"
+    assert "Allow external applications to invoke actions" in fails[0]
+
+
+def test_mic_level_from_samples():
+    from audio.mic_level import level_from_samples
+    assert level_from_samples([]) == 0.0
+    assert level_from_samples([0] * 320) == 0.0
+    quiet = level_from_samples([30, -30] * 160)
+    loud = level_from_samples([12000, -12000] * 160)
+    assert 0.0 <= quiet < 0.2 and loud > 0.9
+
+
+def test_chimes_are_written(tmp_path, monkeypatch):
+    from audio import chime
+    import wave
+    monkeypatch.setattr(chime, "CACHE", tmp_path)
+    for name in ("start", "stop"):
+        with wave.open(str(chime.path(name))) as w:
+            assert w.getnframes() > 1000
