@@ -212,3 +212,35 @@ def test_opens_from_here_with_the_codec_the_phone_picked_meanwhile(monkeypatch):
     m.request_audio = lambda: m.set_codec(m.CODEC_CVSD)     # phone answers +BCS: 1, no link
     m.on_call_started(m.CODEC_MSBC)
     assert m._bridge.started_here == [m.CODEC_CVSD]
+
+
+def test_speaker_volume_put_back_after_the_call(monkeypatch):
+    """The call volume is for the call only: music and video afterwards play at
+    the volume the speaker had before."""
+    monkeypatch.setattr(am, "SCOBridge", FakeBridge)
+    m = am.AudioManager()
+    m._call_output_sink = "spk"
+    ran = []
+    monkeypatch.setattr(m, "_run", lambda cmd: ran.append(cmd))
+    monkeypatch.setattr(am, "_sink_volume", lambda sink: 100)
+    m._active = True
+    m._apply_volume()
+    m.set_call_volume(60)                                # changed during the call
+    assert ran[-1] == ["pactl", "set-sink-volume", "spk", "60%"]
+    m.on_call_ended()
+    assert ran[-1] == ["pactl", "set-sink-volume", "spk", "100%"]
+    ran.clear()
+    m.on_call_ended()                                    # nothing more to put back
+    assert ran == []
+
+
+def test_unknown_speaker_volume_left_alone(monkeypatch):
+    monkeypatch.setattr(am, "SCOBridge", FakeBridge)
+    m = am.AudioManager()
+    ran = []
+    monkeypatch.setattr(m, "_run", lambda cmd: ran.append(cmd))
+    monkeypatch.setattr(am, "_sink_volume", lambda sink: None)
+    m._active = True
+    m._apply_volume()
+    m.on_call_ended()
+    assert ran == [["pactl", "set-sink-volume", "@DEFAULT_SINK@", "80%"]]

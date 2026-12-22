@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import subprocess
 import threading
 from typing import Optional
@@ -38,6 +39,8 @@ class AudioManager:
         self._call_output_sink:   str = ""
         self._call_input_source:  str = ""
         self._call_volume:        int = 80   # 0-100
+        # The speaker volume from before the call, put back when it ends
+        self._volume_before: Optional[tuple[str, int]] = None
 
         # Supplied by HandsFreeApp when a phone connects
         self._device_path:  str = ""
@@ -363,6 +366,7 @@ class AudioManager:
         logger.info("SCO audio: stopping")
         self._bridge.stop()
         self._active = False
+        self._restore_volume()
 
     def mute_microphone(self, muted: bool = True):
         src = self._call_input_source or "@DEFAULT_SOURCE@"
@@ -372,7 +376,20 @@ class AudioManager:
 
     def _apply_volume(self):
         sink = self._call_output_sink or "@DEFAULT_SINK@"
+        if self._volume_before is None:
+            before = _sink_volume(sink)
+            if before is not None:
+                self._volume_before = (sink, before)
         self._run(["pactl", "set-sink-volume", sink, f"{self._call_volume}%"])
+
+    def _restore_volume(self):
+        """After the call: the speaker goes back to the volume it had, so music
+        and video aren't left at the call volume."""
+        saved, self._volume_before = self._volume_before, None
+        if saved is not None:
+            sink, pct = saved
+            self._run(["pactl", "set-sink-volume", sink, f"{pct}%"])
+            logger.info("Speaker volume restored to %d%%", pct)
 
     # ── pactl helpers ─────────────────────────────────────────────────────────
 
@@ -396,6 +413,17 @@ class AudioManager:
         except Exception as e:
             logger.debug("Audio command error %s: %s", cmd, e)
 
+
+
+def _sink_volume(sink: str) -> Optional[int]:
+    """The sink's volume in % (first channel), or None if pactl can't say."""
+    try:
+        out = subprocess.run(["pactl", "get-sink-volume", sink], check=False, timeout=3,
+                             capture_output=True, text=True).stdout
+    except Exception:
+        return None
+    m = re.search(r"(\d+)%", out)
+    return int(m.group(1)) if m else None
 
 
 def _dump_threads() -> str:
