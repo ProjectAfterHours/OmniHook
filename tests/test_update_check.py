@@ -85,3 +85,12 @@ def test_falls_back_to_release_page_when_rate_limited(monkeypatch):
     rel = real.fetch_latest()
     assert rel.version == "2.1.0" and rel.deb_url.endswith("/v2.1.0/omnihook_2.1.0_amd64.deb")
     assert asked == [real.API, real.RELEASES + "/latest"]
+
+
+def test_pretend_version_only_for_the_check(monkeypatch):
+    from core.version import __version__
+    monkeypatch.setenv("OMNIHOOK_PRETEND_VERSION", "2.0.1")
+    assert uc.current() == "2.0.1" and uc.is_newer("2.0.9")
+    assert __version__ != "2.0.1"                          # the app's own version is untouched
+    monkeypatch.delenv("OMNIHOOK_PRETEND_VERSION")
+    assert uc.current() == __version__

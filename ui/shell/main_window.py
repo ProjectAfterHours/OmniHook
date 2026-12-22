@@ -559,10 +559,11 @@ class ShellWindow(QWidget):
 
     def _announce_update(self, rel):
         """Once per new version; it waits in Settings › About."""
+        from core.services.update_check import current
         if self.notifier.available:
             self._update_nid = self.notifier.notify(
                 f"OmniHook {rel.version} is available",
-                f"You have {__version__}. Open Settings to get it.", actions=[("default", "Open Settings")])
+                f"You have {current()}. Open Settings to get it.", actions=[("default", "Open Settings")])
 
     def show_and_raise(self):
         self.bring_forward(self)

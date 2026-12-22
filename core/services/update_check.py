@@ -9,6 +9,7 @@ to its release page and the .deb.
 from __future__ import annotations
 
 import json
+import os
 import logging
 import re
 import time
@@ -37,13 +38,19 @@ class Release:
     deb_url: str        # the .deb, or "" if it has none
 
 
+def current() -> str:
+    """This copy's version. OMNIHOOK_PRETEND_VERSION=2.0.1 makes only the update
+    check think it's older, to see what an available update looks like."""
+    return os.environ.get("OMNIHOOK_PRETEND_VERSION", "").strip() or __version__
+
+
 def parse(v: str) -> tuple[int, ...]:
     return tuple(int(p) for p in re.findall(r"\d+", (v or "").lstrip("v"))[:3])
 
 
-def is_newer(remote: str, local: str = __version__) -> bool:
+def is_newer(remote: str, local: str = "") -> bool:
     r = parse(remote)
-    return bool(r) and r > parse(local)
+    return bool(r) and r > parse(local or current())
 
 
 def from_api(data: dict) -> Optional[Release]:

@@ -522,7 +522,8 @@ class SettingsPage(QWidget):
         self._upd_get.setVisible(new is not None)
         if new is not None:
             self._upd_get.setText(f"Get OmniHook {new.version}")
-            self._set_upd_note(f"OmniHook {new.version} is available; you have {__version__}. "
+            from core.services.update_check import current
+            self._set_upd_note(f"OmniHook {new.version} is available; you have {current()}. "
                                "Get it opens its release page: download the .deb and open it "
                                "to install.")
         elif u is not None and u.error:
