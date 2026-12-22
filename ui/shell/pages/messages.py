@@ -4,7 +4,7 @@ Messages: Google Messages for Web inside OmniHook.
 The page is Google's own (messages.google.com/web), so texts stay RCS with
 everything Google Messages does. OmniHook adds what's around it:
   - new-message notifications in GNOME's style (click → the conversation),
-  - the unread count on the sidebar and tray (from the page title, "(2) …"),
+  - the unread count on the sidebar and tray (unread chats in Google's list, or the page title's "(2) …"),
   - a Call button for the person you're texting, when they're a contact.
 
 Sign-in and pairing are kept in ~/.config/omnihook/messages. Nothing is
@@ -139,6 +139,41 @@ _READING_JS = """
 """
 
 
+# Counts unread chats in Google's conversation list. Google's own unread mark
+# isn't documented, so: an unread attribute or class if there is one, else a
+# bold name (what you see). -1: the list isn't there (signed out, or Google
+# changed it), so the page title's count is used instead.
+_UNREAD_JS = r"""
+(function () {
+  if (!document.querySelector('mws-conversations-list')) return -1;
+  var links = Array.from(document.querySelectorAll('a[href*="/web/conversations/"]'))
+    .filter(function (a) { return !/\/new$/.test(new URL(a.href).pathname); });
+  var n = 0;
+  links.forEach(function (a) {
+    if (location.pathname === new URL(a.href).pathname) return;   // the one open
+    var item = a.closest('mws-conversation-list-item') || a;
+    var marked = item.querySelector('[data-e2e-is-unread="true"]') ||
+                 a.getAttribute('data-e2e-is-unread') === 'true' ||
+                 /(^|\s)unread(\s|$)/.test(a.className) || /(^|\s)unread(\s|$)/.test(item.className);
+    var name = a.querySelector('[data-e2e-conversation-name], h2.name, .name');
+    var bold = name && parseInt(getComputedStyle(name).fontWeight, 10) >= 600;
+    if (marked || bold) n++;
+  });
+  return n;
+})()
+"""
+
+
+def unread_count(from_list, from_title: int) -> int:
+    """The higher of the two: Google drops the title's "(1)" a few seconds
+    after its page is on screen, while the chat stays unread in the list."""
+    try:
+        listed = int(from_list)
+    except (TypeError, ValueError):
+        listed = -1
+    return max(listed, from_title, 0)
+
+
 # Opens the conversation whose name is given, from Google's conversation list.
 # Already open (the notification click worked) → nothing to do.
 _OPEN_JS = r"""
@@ -271,6 +306,9 @@ class MessagesPage(QWidget):
         self._ready_poll.timeout.connect(self._check_ready)
         self._ready_waited = 0
         self._peer_timer = QTimer(self, singleShot=True, interval=700)
+        self._unread_poll = QTimer(self, interval=3000)
+        self._unread_poll.timeout.connect(self._check_unread)
+        self._title_unread = 0
         self._peer_timer.timeout.connect(self._read_peer)
         ctx.state.set("messages_on", HAVE_WEB and enabled())
         ctx.state.changed.connect(self._on_state)
@@ -501,6 +539,7 @@ class MessagesPage(QWidget):
         self.view.load(QUrl(HOME))
         self._ready_waited = 0
         self._ready_poll.start()
+        self._unread_poll.start()
         logger.info("Messages: Google Messages for Web loading")
 
     READY_JS = "!!document.querySelector('mws-conversations-list')"
@@ -531,7 +570,17 @@ class MessagesPage(QWidget):
 
     # ── unread count ─────────────────────────────────────────────────────────
     def _on_title(self, title: str):
-        n = unread_from_title(title)
+        self._title_unread = unread_from_title(title)
+        self._check_unread()
+
+    def _check_unread(self):
+        if self.page is None:
+            self._set_unread(-1)
+            return
+        self.page.runJavaScript(_UNREAD_JS, 0, self._set_unread)
+
+    def _set_unread(self, from_list):
+        n = unread_count(from_list, self._title_unread)
         if n != getattr(self.ctx.state, "unread_messages", 0):
             self.ctx.state.set("unread_messages", n)
         if n == 0:
@@ -694,6 +743,7 @@ class MessagesPage(QWidget):
             self.view = self.page = None
         self.profile = None
         self._ready_poll.stop()
+        self._unread_poll.stop()
         self.loading.hide()
         self.intro.show()
         self.more.hide()

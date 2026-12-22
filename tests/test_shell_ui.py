@@ -1728,3 +1728,21 @@ def test_count_badge_is_a_pill_with_a_white_number(qapp):
     assert any(img.pixelColor(x, mid).lightness() > 220 for x in range(img.width()))
     b.set_badge(0)
     assert not badge.isVisibleTo(b)
+
+
+def test_messages_unread_counts_unread_chats(shell, qapp):
+    """Google drops the title's "(1)" while its page is on screen; the chat
+    stays unread (bold) in its list, so the count stays until it's opened."""
+    from ui.shell.pages.messages import unread_count
+    assert unread_count(2, 0) == 2                 # title cleared, list still unread
+    assert unread_count(0, 3) == 3                 # list not caught up yet
+    assert unread_count(-1, 1) == 1                # no list: the title alone
+    assert unread_count(None, 0) == 0              # script failed
+    w, st, *_ = shell
+    m = w.pages["messages"]
+    m._on_title("(1) Google Messages for web")
+    m._on_title("Google Messages for web")         # Google marks it seen
+    m._set_unread(1)                               # …but the list still has it unread
+    assert st.unread_messages == 1
+    m._set_unread(0)                               # opened
+    assert st.unread_messages == 0
