@@ -311,9 +311,7 @@ QPushButton[kind="op"][tone="danger"] {{ color: {p.danger}; }}
 QPushButton[kind="op"]:disabled {{ background: transparent; color: {p.text_muted}; border: 1px dashed {p.outline}; }}
 QPushButton[kind="voice"] {{ background: transparent; border: none; min-width: 32px; max-width: 32px;
     min-height: 32px; border-radius: 16px; padding: 0; }}
-QPushButton[kind="voice"]:hover {{ background: {p.hover}; }}
-QPushButton[kind="voice"][state="listening"] {{ background: {p.danger}; }}
-QPushButton[kind="voice"][state="processing"] {{ background: {p.accent_soft}; }}
+/* the voice button paints its own round background (VoiceButton.paintEvent) */
 
 /* ── Sliders / checkboxes ── */
 QSlider::groove:horizontal {{ height: 4px; background: {p.outline}; border-radius: 2px; }}

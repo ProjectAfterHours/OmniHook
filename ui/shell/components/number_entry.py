@@ -151,9 +151,49 @@ class VoiceButton(IconButton):
         self.setProperty("state", self.state.value)
         self.setToolTip(self._TIPS[self.state])
         self.setEnabled(self.state != VoiceState.UNAVAILABLE)
-        self.set_icon("mic", "on_solid" if self.state == VoiceState.LISTENING else "accent")
+        self.set_icon("mic", "accent")                   # white on red: see retheme
         polish(self)
         self.state_changed.emit()
+
+    def retheme(self, p):
+        if getattr(self, "state", None) == VoiceState.LISTENING:
+            self.setIcon(icons.icon("mic", "#ffffff", self._size))   # white on red, both themes
+        else:
+            super().retheme(p)
+
+    def paintEvent(self, e):
+        """A smooth circle behind the mic (red while listening), drawn here
+        because stylesheet corners aren't antialiased and the button is taller
+        than it is wide inside the number field."""
+        from PyQt6.QtCore import QPointF, QRectF
+        from PyQt6.QtGui import QColor, QPainter
+        p = palette()
+        fill = {VoiceState.LISTENING: p.danger,
+                VoiceState.PROCESSING: p.accent_soft}.get(self.state)
+        if fill is None and self.underMouse() and self.isEnabled():
+            fill = p.hover
+        g = QPainter(self)
+        g.setRenderHint(QPainter.RenderHint.Antialiasing)
+        c = QPointF(self.width() / 2, self.height() / 2)
+        if fill:
+            d = min(self.width(), self.height(), 36)
+            g.setPen(Qt.PenStyle.NoPen)
+            g.setBrush(QColor(fill))
+            g.drawEllipse(QRectF(c.x() - d / 2, c.y() - d / 2, d, d))
+        s = self.iconSize()
+        mode = self.icon().Mode.Normal if self.isEnabled() else self.icon().Mode.Disabled
+        pm = self.icon().pixmap(s, self.devicePixelRatioF(), mode)
+        g.drawPixmap(QRectF(c.x() - s.width() / 2, c.y() - s.height() / 2, s.width(), s.height()),
+                     pm, QRectF(pm.rect()))
+        g.end()
+
+    def enterEvent(self, e):
+        super().enterEvent(e)
+        self.update()
+
+    def leaveEvent(self, e):
+        super().leaveEvent(e)
+        self.update()
 
     def _clicked(self):
         if not self._provider:
