@@ -485,7 +485,7 @@ class SettingsPage(QWidget):
         self._upd_auto.setChecked(uc.auto_enabled())
         self._upd_auto.toggled.connect(uc.set_auto)
         c.body.addWidget(form_row("Check automatically", self._upd_auto,
-                                  "Once a day, asks GitHub for the latest release. "
+                                  "When OmniHook starts and once a day, asks GitHub for the latest release. "
                                   "Nothing about you or your phone is sent."))
         self._upd_check.clicked.connect(self._check_updates)
         self._upd_get.clicked.connect(self._get_update)

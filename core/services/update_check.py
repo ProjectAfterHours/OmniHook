@@ -2,7 +2,8 @@
 
 Asks GitHub for ProjectAfterHours/OmniHook's latest release (nothing about
 you or your phone is sent: only the app name and version, as the User-Agent),
-at most once a day unless you click "Check now". OmniHook never installs
+each time OmniHook starts and once a day while it runs, and when you click
+"Check now". OmniHook never installs
 anything itself: a newer version is shown in Settings › About, with a link
 to its release page and the .deb.
 """
@@ -128,12 +129,19 @@ class UpdateCheck(QObject):
     def newer(self) -> Optional[Release]:
         return self.latest if self.latest and is_newer(self.latest.version) else None
 
+    def check_on_start(self) -> None:
+        """Every start (when switched on): a newer release shows up as soon as
+        OmniHook opens."""
+        if auto_enabled():
+            self.check()
+
     def check_if_due(self) -> None:
         """At start-up and then daily: only when switched on and a day has passed."""
         if not auto_enabled():
             return
         last = float(load_pref("update_checked_at", 0) or 0)
-        if time.time() - last >= DAY_S:
+        pretending = current() != __version__      # a test start: don't wait a day
+        if pretending or time.time() - last >= DAY_S:
             self.check()
 
     def check(self) -> None:
@@ -161,7 +169,8 @@ class UpdateCheck(QObject):
             save_pref("update_checked_at", self.checked_at)
             new = self.newer
             logger.info("Update check: %s", f"{new.version} available" if new else "up to date")
-            if new and load_pref("update_announced", "") != new.version:
+            if new and (current() != __version__
+                        or load_pref("update_announced", "") != new.version):
                 save_pref("update_announced", new.version)
                 self.available.emit(new)
         self.result.emit(self.latest, err)

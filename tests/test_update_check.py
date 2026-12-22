@@ -94,3 +94,30 @@ def test_pretend_version_only_for_the_check(monkeypatch):
     assert __version__ != "2.0.1"                          # the app's own version is untouched
     monkeypatch.delenv("OMNIHOOK_PRETEND_VERSION")
     assert uc.current() == __version__
+
+
+def test_test_start_checks_and_announces_without_waiting(monkeypatch):
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    calls, seen = [], []
+    u = uc.UpdateCheck(fetch=lambda: calls.append(1) or uc.Release("2.0.9", "u", ""))
+    u.available.connect(seen.append)
+    monkeypatch.setenv("OMNIHOOK_PRETEND_VERSION", "2.0.1")
+    u.check_if_due()
+    u.check_if_due()                                       # checked a moment ago: still checks
+    assert calls == [1, 1] and len(seen) == 2              # and announces each time
+    assert app is not None
+
+
+def test_checks_every_start_unless_switched_off():
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    calls = []
+    u = uc.UpdateCheck(fetch=lambda: calls.append(1) or None)
+    u.check_on_start()
+    u.check_on_start()                                     # no daily wait at start
+    assert calls == [1, 1]
+    uc.set_auto(False)
+    u.check_on_start()
+    assert calls == [1, 1]
+    assert app is not None

@@ -80,7 +80,7 @@ class ShellWindow(QWidget):
     send_extension_requested = pyqtSignal()
     reconnect_requested = pyqtSignal()
     WATCH_AUDIO = True
-    CHECK_UPDATES = True                    # asks GitHub once a day; tests turn it off
+    CHECK_UPDATES = True                    # asks GitHub at start and daily; tests turn it off
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
@@ -149,7 +149,7 @@ class ShellWindow(QWidget):
         self.updates.available.connect(self._announce_update)
         self._update_nid = 0
         if self.CHECK_UPDATES:
-            QTimer.singleShot(20_000, self.updates.check_if_due)
+            QTimer.singleShot(20_000, self.updates.check_on_start)
             self._update_timer = QTimer(self, interval=6 * 3600 * 1000)
             self._update_timer.timeout.connect(self.updates.check_if_due)
             self._update_timer.start()
