@@ -60,3 +60,28 @@ def test_daily_check_respects_switch_and_last_check(monkeypatch):
     u.check_if_due()                                        # checked less than a day ago
     assert calls == [1]
     assert app is not None
+
+
+def test_falls_back_to_release_page_when_rate_limited(monkeypatch):
+    import urllib.error
+    import urllib.request
+    from core.services import update_check as real
+    import importlib
+    real = importlib.reload(real)                           # the real fetch, not the test stub
+    asked = []
+
+    class Resp:
+        def __init__(self, url): self.url = url
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def geturl(self): return self.url
+
+    def urlopen(req, timeout=0):
+        asked.append(req.full_url)
+        if req.full_url == real.API:
+            raise urllib.error.HTTPError(req.full_url, 403, "rate limit exceeded", {}, None)
+        return Resp(real.RELEASES + "/tag/v2.1.0")
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    rel = real.fetch_latest()
+    assert rel.version == "2.1.0" and rel.deb_url.endswith("/v2.1.0/omnihook_2.1.0_amd64.deb")
+    assert asked == [real.API, real.RELEASES + "/latest"]

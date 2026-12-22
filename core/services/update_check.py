@@ -12,6 +12,7 @@ import json
 import logging
 import re
 import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass
 from typing import Optional
@@ -54,13 +55,30 @@ def from_api(data: dict) -> Optional[Release]:
     return Release(tag.lstrip("v"), data.get("html_url") or RELEASES, deb)
 
 
+def from_page_url(url: str) -> Optional[Release]:
+    """…/releases/tag/v2.1.0 (where …/releases/latest leads) → that release."""
+    m = re.search(r"/releases/tag/(v?[\d.]+)$", url or "")
+    if not m:
+        return None
+    tag = m.group(1)
+    v = tag.lstrip("v")
+    return Release(v, url, f"{RELEASES}/download/{tag}/omnihook_{v}_amd64.deb")
+
+
 def fetch_latest() -> Optional[Release]:
-    req = urllib.request.Request(API, headers={
-        "Accept": "application/vnd.github+json",
-        "User-Agent": f"OmniHook/{__version__}",
-    })
+    headers = {"User-Agent": f"OmniHook/{__version__}"}
+    try:
+        req = urllib.request.Request(API, headers={**headers, "Accept": "application/vnd.github+json"})
+        with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+            return from_api(json.loads(r.read().decode()))
+    except urllib.error.HTTPError as e:
+        if e.code not in (403, 429):
+            raise
+    # GitHub's API allows 60 requests an hour per internet address, shared by
+    # everything on the network; the release page has no such limit.
+    req = urllib.request.Request(f"{RELEASES}/latest", headers=headers, method="HEAD")
     with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-        return from_api(json.loads(r.read().decode()))
+        return from_page_url(r.geturl())
 
 
 def auto_enabled() -> bool:
