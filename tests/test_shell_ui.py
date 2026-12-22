@@ -1665,3 +1665,66 @@ def test_mic_meter_ignores_faint_echo(monkeypatch):
     monkeypatch.setattr(am, "SCOBridge", B)
     spk, mic = am.AudioManager().take_levels()
     assert spk > 0.1 and mic == 0.0
+
+
+def test_voice_dial_uses_dictation_chimes(shell, qapp, _silent_chimes):
+    """Rising chime once it can hear you, falling when listening ends;
+    nothing for the other steps."""
+    from PyQt6.QtCore import QObject, pyqtSignal
+    from core.intelligence import VoiceState, registry
+
+    class Fake(QObject):
+        state_changed = pyqtSignal(object)
+        intent = pyqtSignal(object)
+        def available(self): return True
+        def start(self): self.state_changed.emit(VoiceState.STARTING)
+        def cancel(self): self.state_changed.emit(VoiceState.READY)
+
+    w, st, *_ = shell
+    connect(st)
+    fake = Fake()
+    registry.set_voice_provider(fake)
+    try:
+        played = _silent_chimes
+        played.clear()
+        w.pages["dialer"].entry.voice.click()
+        assert played == []                              # still getting ready
+        fake.state_changed.emit(VoiceState.LISTENING)
+        assert "start" in played and "stop" not in played
+        fake.state_changed.emit(VoiceState.PROCESSING)
+        assert played[-1] == "stop"
+        n = len(played)
+        fake.state_changed.emit(VoiceState.CONFIRM)
+        assert len(played) == n
+    finally:
+        registry.clear()
+
+
+def test_chime_twice_at_once_plays_once(monkeypatch):
+    import audio.chime as chime_mod
+    import importlib
+    real = importlib.reload(chime_mod)                   # the real play, not the test stub
+    calls = []
+    monkeypatch.setattr(real.shutil, "which", lambda _: "/usr/bin/paplay")
+    monkeypatch.setattr(real.subprocess, "Popen", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(real, "path", lambda name: name)
+    real._last.clear()
+    real.play("start"); real.play("start"); real.play("stop")
+    assert len(calls) == 2
+
+
+def test_count_badge_is_a_pill_with_a_white_number(qapp):
+    from PyQt6.QtGui import QColor
+    from ui.shell.sidebar import NavButton
+    b = NavButton("messages", "Messages", "message", "Ctrl+5")
+    b.resize(200, 38)
+    b.set_badge(12)
+    badge = b._badge
+    assert badge.isVisibleTo(b) and badge.height() == 18 and badge.width() > 18
+    img = badge.grab().toImage()
+    assert img.pixelColor(0, 0).alpha() < 60             # corners are rounded off
+    # the number is drawn in white: some near-white pixels in the middle row
+    mid = img.height() // 2
+    assert any(img.pixelColor(x, mid).lightness() > 220 for x in range(img.width()))
+    b.set_badge(0)
+    assert not badge.isVisibleTo(b)

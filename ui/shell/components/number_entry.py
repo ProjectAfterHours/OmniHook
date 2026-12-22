@@ -143,7 +143,11 @@ class VoiceButton(IconButton):
         self.state_changed.emit()
 
     def _set_state(self, state):
-        self.state = VoiceState(state)
+        was, self.state = self.state, VoiceState(state)
+        if (self.state == VoiceState.LISTENING) != (was == VoiceState.LISTENING):
+            # Same chimes as dictation: rising when it can hear you, falling when it stops.
+            from audio import chime
+            chime.play("start" if self.state == VoiceState.LISTENING else "stop")
         self.setProperty("state", self.state.value)
         self.setToolTip(self._TIPS[self.state])
         self.setEnabled(self.state != VoiceState.UNAVAILABLE)

@@ -46,8 +46,17 @@ def path(name: str) -> Path:
     return p
 
 
+_last: dict[str, float] = {}
+
+
 def play(name: str) -> None:
-    """Play "start" or "stop" without waiting for it."""
+    """Play "start" or "stop" without waiting for it. The same chime asked for
+    twice within half a second (two mic buttons on one listener) plays once."""
+    import time
+    now = time.monotonic()
+    if now - _last.get(name, -1.0) < 0.5:
+        return
+    _last[name] = now
     if not shutil.which("paplay"):
         return
     try:

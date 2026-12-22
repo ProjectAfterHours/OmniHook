@@ -29,6 +29,15 @@ def _no_speech_note(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _silent_chimes(monkeypatch):
+    """Tests never play sounds; what would have played is recorded."""
+    from audio import chime
+    played: list[str] = []
+    monkeypatch.setattr(chime, "play", played.append)
+    return played
+
+
+@pytest.fixture(autouse=True)
 def _private_config(tmp_path, monkeypatch):
     """Tests never read or write the real settings folder (~/.config/omnihook):
     config.toml, prefs.json, known_devices.json and the contacts database all

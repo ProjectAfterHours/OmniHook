@@ -1,7 +1,8 @@
 """Persistent navigation sidebar with the phone status card."""
 from __future__ import annotations
 
-from PyQt6.QtCore import QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QFont, QFontMetrics
 from PyQt6.QtWidgets import (
     QButtonGroup, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
@@ -12,6 +13,38 @@ from ui.design import icons
 from ui.shell.widgets import (
     BatteryGlyph, IconButton, SignalBars, StatusDot, label, palette, polish,
 )
+
+class CountBadge(QLabel):
+    """Unread or missed count: a soft red pill with a white number, painted
+    with antialiasing so it stays round at any display scaling."""
+    H = 18
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+
+    def fit(self):
+        f = QFont(self.font())          # its own copy: the stylesheet can't reset it
+        f.setPixelSize(11)
+        f.setWeight(QFont.Weight.Bold)
+        self._font = f
+        w = max(self.H, QFontMetrics(f).horizontalAdvance(self.text()) + 12)
+        self.resize(w, self.H)
+
+    def paintEvent(self, e):
+        from PyQt6.QtGui import QPainter
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(Qt.PenStyle.NoPen)
+        p.setBrush(QColor(palette().danger))
+        r = QRectF(self.rect())
+        p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
+        p.setPen(QColor("#ffffff"))
+        p.setFont(getattr(self, "_font", self.font()))
+        p.drawText(r, Qt.AlignmentFlag.AlignCenter, self.text())
+        p.end()
+
 
 NAV = [("contacts", "Contacts", "users", "Ctrl+1"),
        ("favorites", "Favorites", "star", "Ctrl+2"),
@@ -37,9 +70,7 @@ class NavButton(QPushButton):
         self.setToolTip(f"{text} ({shortcut})")
         self.setAccessibleName(text)
         self.setIconSize(QSize(20, 20))
-        self._badge = QLabel(self)
-        self._badge.setProperty("role", "badge")
-        self._badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._badge = CountBadge(self)
         self._badge.hide()
         self.retheme(palette())
 
@@ -49,7 +80,7 @@ class NavButton(QPushButton):
     def set_badge(self, n: int):
         self._badge.setText(str(min(n, 99)))
         self._badge.setVisible(n > 0)
-        self._badge.adjustSize()
+        self._badge.fit()
         self._place_badge()
 
     def set_compact(self, compact: bool):
@@ -59,8 +90,7 @@ class NavButton(QPushButton):
 
     def _place_badge(self):
         b = self._badge
-        w = max(18, b.sizeHint().width())
-        b.resize(w, 18)
+        w = b.width()
         if self.text():
             b.move(self.width() - w - 10, (self.height() - 18) // 2)
         else:
