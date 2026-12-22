@@ -17,8 +17,9 @@ def test_text_contrast(p):
 @pytest.mark.parametrize("p", PALETTES, ids=lambda p: f"{p.name}-{p.accent}")
 def test_button_text_contrast(p):
     assert contrast(p.on_accent, p.accent) >= 4.5
-    assert contrast(p.on_solid, p.success) >= 4.5
-    assert contrast(p.on_solid, p.danger) >= 4.5
+    assert contrast(p.on_solid, p.success_solid) >= 4.5
+    assert contrast(p.on_solid, p.danger_solid) >= 4.5
+    assert p.on_solid == "#ffffff"                 # white on colour in both themes
 
 
 @pytest.mark.parametrize("p", [LIGHT, DARK])

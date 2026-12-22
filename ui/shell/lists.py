@@ -205,7 +205,7 @@ class RowDelegate(QStyledItemDelegate):
         if self._show_call and (hover or selected) and row.get("number"):
             cr = self._call_rect(r)
             p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(pal.success))
+            p.setBrush(QColor(pal.success_solid))
             p.drawEllipse(QRectF(cr))
             ic = icons.pixmap("phone-filled", pal.on_solid, 16)
             p.drawPixmap(cr.left() + (CALL_BTN - 16) // 2, cr.top() + (CALL_BTN - 16) // 2, ic)

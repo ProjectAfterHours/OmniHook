@@ -181,7 +181,7 @@ QLabel[role="section"] {{ color: {p.text_muted}; font-size: {t['caption']}px;
                           font-weight: 700; letter-spacing: 0.6px; }}
 QLabel[role="danger"] {{ color: {p.danger}; }}
 QLabel[role="success"] {{ color: {p.success}; }}
-QLabel[role="badge"] {{ background: {p.danger}; color: {p.on_solid}; border-radius: 9px;
+QLabel[role="badge"] {{ background: {p.danger_solid}; color: {p.on_solid}; border-radius: 9px;
                         font-size: 11px; font-weight: 700; padding: 0 6px; min-height: 18px; }}
 QLabel[role="chip"] {{ background: {p.surface_alt}; color: {p.text_muted}; border-radius: 10px;
                        font-size: {t['caption']}px; padding: 2px 10px; }}
@@ -194,7 +194,7 @@ QPushButton[nav="true"]:hover {{ background: {p.hover}; }}
 QPushButton[nav="true"]:focus {{ border: 1px solid {p.accent}; }}
 QPushButton[nav="true"]:checked {{ background: {p.accent_soft}; color: {p.text}; font-weight: 600; }}
 QFrame#DeviceCard {{ background: {p.surface}; border: 1px solid {p.outline}; border-radius: {r['lg']}px; }}
-QFrame#CallBar {{ background: {p.success}; border-radius: {r['md']}px; }}
+QFrame#CallBar {{ background: {p.success_solid}; border-radius: {r['md']}px; }}
 QFrame#CallBar QLabel {{ color: {p.on_solid}; font-weight: 600; }}
 
 /* ── Cards / lists ── */
@@ -234,8 +234,8 @@ QPushButton:disabled {{ color: {p.text_muted}; background: {p.surface_alt}; bord
 QPushButton:focus {{ border: 1px solid {p.accent}; }}
 QPushButton[kind="primary"] {{ background: {p.accent}; color: {p.on_accent}; border: none; font-weight: 600; }}
 QPushButton[kind="primary"]:hover {{ background: {p.accent}; }}
-QPushButton[kind="success"] {{ background: {p.success}; color: {p.on_solid}; border: none; font-weight: 600; }}
-QPushButton[kind="danger"] {{ background: {p.danger}; color: {p.on_solid}; border: none; font-weight: 600; }}
+QPushButton[kind="success"] {{ background: {p.success_solid}; color: {p.on_solid}; border: none; font-weight: 600; }}
+QPushButton[kind="danger"] {{ background: {p.danger_solid}; color: {p.on_solid}; border: none; font-weight: 600; }}
 QPushButton[kind="ghost"] {{ background: transparent; border: none; }}
 QPushButton[kind="ghost"]:hover {{ background: {p.hover}; }}
 QPushButton[kind="icon"] {{ background: transparent; border: none; padding: 0; min-height: 32px;
@@ -249,8 +249,8 @@ QPushButton[kind="key"]:hover {{ background: {p.hover}; }}
 QPushButton[kind="key"]:pressed {{ background: {p.pressed}; }}
 QPushButton[kind="call"] {{ border: none; border-radius: {CALL_BTN // 2}px; padding: 0;
     min-width: {CALL_BTN}px; max-width: {CALL_BTN}px; min-height: {CALL_BTN}px; max-height: {CALL_BTN}px; }}
-QPushButton[kind="call"][tone="success"] {{ background: {p.success}; }}
-QPushButton[kind="call"][tone="danger"] {{ background: {p.danger}; }}
+QPushButton[kind="call"][tone="success"] {{ background: {p.success_solid}; }}
+QPushButton[kind="call"][tone="danger"] {{ background: {p.danger_solid}; }}
 QPushButton[kind="call"]:disabled {{ background: {p.outline}; }}
 QPushButton[kind="toggle"] {{ border: none; border-radius: {CALL_BTN // 2}px; padding: 0;
     min-width: {CALL_BTN}px; max-width: {CALL_BTN}px; min-height: {CALL_BTN}px; max-height: {CALL_BTN}px;
@@ -273,11 +273,11 @@ QPushButton[kind="region"] {{ background: {p.surface_alt}; border: 1px solid tra
 QPushButton[kind="region"]:hover {{ background: {p.hover}; }}
 QPushButton[kind="region"]:focus {{ border: 1px solid {p.accent}; }}
 QPushButton[kind="region"][detected="true"] {{ color: {p.text_muted}; }}
-QPushButton[kind="dial"] {{ background: {p.success}; color: {p.on_solid}; border: 2px solid transparent;
+QPushButton[kind="dial"] {{ background: {p.success_solid}; color: {p.on_solid}; border: 2px solid transparent;
     border-radius: {CALL_BTN // 2}px; min-height: {CALL_BTN - 4}px; padding: 0 28px 0 22px;
     font-size: {t['title']}px; font-weight: 600; }}
-QPushButton[kind="dial"]:hover {{ background: {_mix(p.success, "#000000", 0.12)}; }}
-QPushButton[kind="dial"]:pressed {{ background: {_mix(p.success, "#000000", 0.22)}; }}
+QPushButton[kind="dial"]:hover {{ background: {_mix(p.success_solid, "#000000", 0.12)}; }}
+QPushButton[kind="dial"]:pressed {{ background: {_mix(p.success_solid, "#000000", 0.22)}; }}
 QPushButton[kind="dial"]:focus {{ border: 2px solid {p.text}; }}
 QPushButton[kind="dial"]:disabled {{ background: {p.surface_alt}; color: {p.text_muted};
     border: 1px dashed {p.outline}; }}
@@ -306,7 +306,7 @@ QPushButton[kind="op"] {{ background: {p.surface_alt}; border: 1px solid {p.outl
     min-height: 32px; padding: 0 14px; font-weight: 600; }}
 QPushButton[kind="op"]:hover {{ background: {p.hover}; }}
 QPushButton[kind="op"]:focus {{ border: 1px solid {p.accent}; }}
-QPushButton[kind="op"][tone="primary"] {{ background: {p.success}; color: {p.on_solid}; border: none; }}
+QPushButton[kind="op"][tone="primary"] {{ background: {p.success_solid}; color: {p.on_solid}; border: none; }}
 QPushButton[kind="op"][tone="danger"] {{ color: {p.danger}; }}
 QPushButton[kind="op"]:disabled {{ background: transparent; color: {p.text_muted}; border: 1px dashed {p.outline}; }}
 QPushButton[kind="voice"] {{ background: transparent; border: none; min-width: 32px; max-width: 32px;

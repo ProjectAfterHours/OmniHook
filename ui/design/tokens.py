@@ -44,6 +44,8 @@ class Palette:
     on_solid: str        # text on success/danger buttons
     shadow: str
     star: str = "#c88800"
+    success_solid: str = "#1c7c45"   # behind white text and icons (call buttons, call bar)
+    danger_solid: str = "#c01c28"    # behind white text and icons (end call, counts)
 
 
 LIGHT = Palette(
@@ -62,8 +64,9 @@ DARK = Palette(
     hover="#34343b", pressed="#3d3d45", outline="#3a3a41",
     text="#f1f1f4", text_muted="#b2b2bc",
     accent="#78aeed", on_accent="#0b1a2e", accent_soft="#2a3a52",
-    success="#2ec27e", danger="#e5485d", warning="#f5c211", on_solid="#0e0e10",
+    success="#2ec27e", danger="#e5485d", warning="#f5c211", on_solid="#ffffff",
     shadow="rgba(0,0,0,0.45)", star="#f6d32d",
+    success_solid="#1c7c45", danger_solid="#c01c28",     # white text stays ≥ 4.5:1
 )
 
 

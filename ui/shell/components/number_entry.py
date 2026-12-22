@@ -168,7 +168,7 @@ class VoiceButton(IconButton):
         from PyQt6.QtCore import QPointF, QRectF
         from PyQt6.QtGui import QColor, QPainter
         p = palette()
-        fill = {VoiceState.LISTENING: p.danger,
+        fill = {VoiceState.LISTENING: p.danger_solid,
                 VoiceState.PROCESSING: p.accent_soft}.get(self.state)
         if fill is None and self.underMouse() and self.isEnabled():
             fill = p.hover

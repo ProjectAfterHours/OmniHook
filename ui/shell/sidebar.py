@@ -37,7 +37,7 @@ class CountBadge(QLabel):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         p.setPen(Qt.PenStyle.NoPen)
-        p.setBrush(QColor(palette().danger))
+        p.setBrush(QColor(palette().danger_solid))
         r = QRectF(self.rect())
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setPen(QColor("#ffffff"))
