@@ -491,8 +491,8 @@ def test_close_hides_to_tray_when_available(shell, monkeypatch):
 
 # ── Controller adapter surface ───────────────────────────────────────────────
 
-def test_shell_window_has_classic_controller_interface():
-    from ui.main_window import MainWindow
+def test_shell_window_has_controller_interface():
+    """What core/app.py calls on the window."""
     from ui.shell.main_window import ShellWindow
     used = ["apply_theme", "on_connecting", "on_connected", "on_disconnected", "on_bt_powered",
             "on_sync_started", "on_sync_done", "set_devices", "on_dialling", "on_call_active",
@@ -500,13 +500,12 @@ def test_shell_window_has_classic_controller_interface():
             "set_audio_selection", "refresh_call_log", "refresh_contacts"]
     for name in used:
         assert callable(getattr(ShellWindow, name)), name
-        assert callable(getattr(MainWindow, name)), name
     for sig in ("dial_requested", "sync_requested", "connect_requested", "disconnect_requested",
                 "bt_power_on_requested", "bt_power_off_requested", "audio_output_changed",
                 "audio_input_changed", "volume_changed", "ring_volume_changed",
                 "mic_sensitivity_changed", "theme_changed", "hangup_requested", "mute_requested",
                 "dtmf_requested", "mute_btn_clicked"):
-        assert hasattr(ShellWindow, sig) and hasattr(MainWindow, sig), sig
+        assert hasattr(ShellWindow, sig), sig
 
 
 def test_dialer_accepts_vanity_number(shell, qapp):
@@ -1746,3 +1745,68 @@ def test_messages_unread_counts_unread_chats(shell, qapp):
     assert st.unread_messages == 1
     m._set_unread(0)                               # opened
     assert st.unread_messages == 0
+
+
+def test_settings_shows_an_available_update(shell, qapp):
+    from core.services import update_check as uc
+    w, *_ = shell
+    s = w.pages["settings"]
+    w.updates._fetch = lambda: uc.Release("99.0.0", "https://example.invalid/r", "")
+    s._upd_check.click()
+    assert not s._upd_get.isHidden() and "99.0.0" in s._upd_get.text()
+    assert "99.0.0" in s._upd_note.text()
+    w.updates._fetch = lambda: uc.Release("0.0.1", "u", "")
+    s._upd_check.click()
+    assert s._upd_get.isHidden() and "latest" in s._upd_note.text()
+    assert any("99.0.0" in n[0] for n in w.notifier.sent)    # announced once
+
+
+def test_call_audio_quality_is_spelled_out():
+    from ui.shell.call_view import codec_label
+    assert codec_label({"running": True, "sample_rate": 16000, "codec": "mSBC"}, 2) == "HD voice · mSBC 16 kHz"
+    assert codec_label({"running": True, "sample_rate": 8000, "codec": "CVSD"}, 1) == "Standard voice · CVSD 8 kHz"
+    assert codec_label({}, 1) == "Standard voice · CVSD"
+
+
+def test_report_a_problem_saves_a_clean_report(shell, qapp, tmp_path, monkeypatch):
+    from PyQt6.QtGui import QDesktopServices
+    from core.services import report
+    opened = []
+    monkeypatch.setattr(QDesktopServices, "openUrl", lambda u: opened.append(u.toString()))
+    monkeypatch.setattr(report, "save", lambda text, folder=None: _save(tmp_path, text))
+    w, *_ = shell
+    d = w.pages["diagnostics"]
+    import logging
+    monkeypatch.setattr(logging.getLogger(), "level", logging.INFO)
+    logging.getLogger("test").info("Calling Alice Anders at +13305550101 via AA:BB:CC:11:22:33")
+    d.report_problem()
+    text = (tmp_path / "r.txt").read_text()
+    assert "Alice" not in text and "5550101" not in text and "AA:BB:CC" not in text
+    assert "<contact>" in text and "<number>" in text
+    assert "diagnostics — 20" in text                         # the date stays
+    assert opened == [report.ISSUES]
+
+
+def _save(folder, text):
+    p = folder / "r.txt"
+    p.write_text(text)
+    return p
+
+
+def test_getting_started_steps():
+    from ui.shell.pages.getting_started import steps
+    s = {x.key: x for x in steps(False, 0, 0, False, False, True)}
+    assert s["connect"].action == "Connect" and s["contacts"].action == ""   # sync needs a phone
+    assert s["call"].action == "Open Dialer" and s["dictation"].optional
+    s = {x.key: x for x in steps(True, 120, 3, True, True, True)}
+    assert all(x.done and not x.action for x in s.values())
+    assert "120" in s["contacts"].title
+    assert "dictation" not in {x.key for x in steps(True, 1, 1, True, False, False)}
+
+
+def test_getting_started_on_setup_page(shell, qapp):
+    w, st, *_ = shell
+    g = w.pages["setup"].getting_started
+    assert "call" not in g.buttons or g.buttons["call"].text() == "Open Dialer"
+    g._go("call")
+    assert w._page == "dialer"

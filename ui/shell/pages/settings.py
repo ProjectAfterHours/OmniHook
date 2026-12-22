@@ -455,12 +455,82 @@ class SettingsPage(QWidget):
         made.setOpenExternalLinks(True)
         made.setToolTip("github.com/ProjectAfterHours")
         c.body.addWidget(made)
+        self._build_updates(c)
+        c.body.addWidget(hline())
         c.body.addWidget(label(
             "OmniHook began as a fork of HandsFree for Linux by Pavel Tarlev (MIT License); "
             "that project isn't involved in OmniHook. "
             "Phone number handling uses Google's libphonenumber (via the phonenumbers package, "
             "Apache License 2.0).", "muted", wrap=True))
         self._col.addWidget(c)
+
+    def _build_updates(self, c):
+        c.body.addWidget(hline())
+        self._upd_check = QPushButton("Check now")
+        self._upd_get = QPushButton("Get it")
+        self._upd_get.setProperty("kind", "primary")
+        self._upd_get.hide()
+        btns = QWidget()
+        bh = QHBoxLayout(btns)
+        bh.setContentsMargins(0, 0, 0, 0)
+        bh.addWidget(self._upd_get)
+        bh.addWidget(self._upd_check)
+        self._upd_row = form_row("Updates", btns, "")
+        self._upd_note = label("", "caption", wrap=True)
+        self._upd_row.layout().itemAt(0).layout().addWidget(self._upd_note)
+        c.body.addWidget(self._upd_row)
+        self._upd_auto = Switch()
+        self._upd_auto.setAccessibleName("Check for updates automatically")
+        from core.services import update_check as uc
+        self._upd_auto.setChecked(uc.auto_enabled())
+        self._upd_auto.toggled.connect(uc.set_auto)
+        c.body.addWidget(form_row("Check automatically", self._upd_auto,
+                                  "Once a day, asks GitHub for the latest release. "
+                                  "Nothing about you or your phone is sent."))
+        self._upd_check.clicked.connect(self._check_updates)
+        self._upd_get.clicked.connect(self._get_update)
+        u = self.ctx.updates
+        if u is not None:
+            u.result.connect(lambda *_: self._show_updates())
+        self._show_updates()
+
+    def _check_updates(self):
+        u = self.ctx.updates
+        if u is None:
+            return
+        self._upd_check.setEnabled(False)
+        self._set_upd_note("Checking…")
+        u.check()
+
+    def _get_update(self):
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+        u = self.ctx.updates
+        rel = u.newer if u is not None else None
+        if rel is not None:
+            QDesktopServices.openUrl(QUrl(rel.url))
+
+    def _set_upd_note(self, text: str):
+        if self._upd_note is not None:
+            self._upd_note.setText(text)
+            self._upd_note.setVisible(bool(text))
+
+    def _show_updates(self):
+        u = self.ctx.updates
+        self._upd_check.setEnabled(u is not None and not u.busy)
+        new = u.newer if u is not None else None
+        self._upd_get.setVisible(new is not None)
+        if new is not None:
+            self._upd_get.setText(f"Get OmniHook {new.version}")
+            self._set_upd_note(f"OmniHook {new.version} is available; you have {__version__}. "
+                               "Get it opens its release page: download the .deb and open it "
+                               "to install.")
+        elif u is not None and u.error:
+            self._set_upd_note("Couldn't reach GitHub. Check your internet connection and try again.")
+        elif u is not None and u.checked_at:
+            self._set_upd_note(f"You have the latest version ({__version__}).")
+        else:
+            self._set_upd_note("")
 
     # ── State ────────────────────────────────────────────────────────────────
     def _on_state(self, name: str):

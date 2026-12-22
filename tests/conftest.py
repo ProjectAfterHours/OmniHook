@@ -29,6 +29,17 @@ def _no_speech_note(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_update_check(monkeypatch):
+    """Tests never ask GitHub for releases."""
+    from core.services import update_check
+    from ui.shell import main_window as mw
+    monkeypatch.setattr(mw.ShellWindow, "CHECK_UPDATES", False)
+    def offline():
+        raise OSError("no network in tests")
+    monkeypatch.setattr(update_check, "fetch_latest", offline)
+
+
+@pytest.fixture(autouse=True)
 def _silent_chimes(monkeypatch):
     """Tests never play sounds; what would have played is recorded."""
     from audio import chime

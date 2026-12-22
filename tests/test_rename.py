@@ -95,18 +95,6 @@ def test_new_launcher_keeps_the_interface(home, monkeypatch):
     assert "--ui next" in (home / "data" / "applications" / "omnihook.desktop").read_text()
 
 
-def test_old_updater_is_off():
-    """It pulled from the original HandsFree project; OmniHook must not."""
-    import core.updater as up
-    assert up.UPDATES_ENABLED is False
-    failed = []
-    t = up.UpdateApplier()
-    t.failed.connect(failed.append)
-    t.run()                                   # synchronously: no git pull
-    assert failed == [up.UPDATES_OFF_MESSAGE]
-    assert up.apply_update_linux() is None
-
-
 def test_omnihook_interface_is_the_default():
     from core.config import UIConfig
     assert UIConfig().shell == "next"

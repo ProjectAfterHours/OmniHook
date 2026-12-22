@@ -1,0 +1,142 @@
+"""Tells you when a newer OmniHook is published.
+
+Asks GitHub for ProjectAfterHours/OmniHook's latest release (nothing about
+you or your phone is sent: only the app name and version, as the User-Agent),
+at most once a day unless you click "Check now". OmniHook never installs
+anything itself: a newer version is shown in Settings › About, with a link
+to its release page and the .deb.
+"""
+from __future__ import annotations
+
+import json
+import logging
+import re
+import time
+import urllib.request
+from dataclasses import dataclass
+from typing import Optional
+
+from PyQt6.QtCore import QObject, QThread, pyqtSignal
+
+from core.config import load_pref, save_pref
+from core.version import __version__
+
+logger = logging.getLogger(__name__)
+
+RELEASES = "https://github.com/ProjectAfterHours/OmniHook/releases"
+API = "https://api.github.com/repos/ProjectAfterHours/OmniHook/releases/latest"
+TIMEOUT_S = 10
+DAY_S = 24 * 3600
+
+
+@dataclass(frozen=True)
+class Release:
+    version: str        # "2.1.0"
+    url: str            # its release page
+    deb_url: str        # the .deb, or "" if it has none
+
+
+def parse(v: str) -> tuple[int, ...]:
+    return tuple(int(p) for p in re.findall(r"\d+", (v or "").lstrip("v"))[:3])
+
+
+def is_newer(remote: str, local: str = __version__) -> bool:
+    r = parse(remote)
+    return bool(r) and r > parse(local)
+
+
+def from_api(data: dict) -> Optional[Release]:
+    tag = data.get("tag_name") or ""
+    if not parse(tag) or data.get("draft") or data.get("prerelease"):
+        return None
+    deb = next((a.get("browser_download_url", "") for a in data.get("assets") or []
+                if str(a.get("name", "")).endswith(".deb")), "")
+    return Release(tag.lstrip("v"), data.get("html_url") or RELEASES, deb)
+
+
+def fetch_latest() -> Optional[Release]:
+    req = urllib.request.Request(API, headers={
+        "Accept": "application/vnd.github+json",
+        "User-Agent": f"OmniHook/{__version__}",
+    })
+    with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+        return from_api(json.loads(r.read().decode()))
+
+
+def auto_enabled() -> bool:
+    return bool(load_pref("update_check", True))
+
+
+def set_auto(on: bool) -> None:
+    save_pref("update_check", bool(on))
+
+
+class _Fetch(QThread):
+    done = pyqtSignal(object, str)      # Release | None, error
+
+    def run(self):
+        try:
+            self.done.emit(fetch_latest(), "")
+        except Exception as e:
+            self.done.emit(None, str(e) or type(e).__name__)
+
+
+class UpdateCheck(QObject):
+    """One per app. result(release_or_None, error) after each check;
+    available(release) once per newer version, for a notification."""
+    result = pyqtSignal(object, str)
+    available = pyqtSignal(object)
+
+    def __init__(self, parent=None, fetch=None):
+        super().__init__(parent)
+        self._fetch = fetch             # tests: a function returning a Release
+        self._thread: Optional[_Fetch] = None
+        self.latest: Optional[Release] = None
+        self.error = ""
+        self.checked_at = 0.0
+
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None
+
+    @property
+    def newer(self) -> Optional[Release]:
+        return self.latest if self.latest and is_newer(self.latest.version) else None
+
+    def check_if_due(self) -> None:
+        """At start-up and then daily: only when switched on and a day has passed."""
+        if not auto_enabled():
+            return
+        last = float(load_pref("update_checked_at", 0) or 0)
+        if time.time() - last >= DAY_S:
+            self.check()
+
+    def check(self) -> None:
+        if self.busy:
+            return
+        if self._fetch is not None:
+            try:
+                self._finish(self._fetch(), "")
+            except Exception as e:
+                self._finish(None, str(e))
+            return
+        self._thread = _Fetch(self)
+        self._thread.done.connect(self._finish)
+        self._thread.finished.connect(self._thread.deleteLater)
+        self._thread.start()
+
+    def _finish(self, rel, err: str):
+        self._thread = None
+        self.checked_at = time.time()
+        self.error = err
+        if err:
+            logger.info("Update check: couldn't reach GitHub (%s)", err)
+        else:
+            self.latest = rel
+            save_pref("update_checked_at", self.checked_at)
+            new = self.newer
+            logger.info("Update check: %s", f"{new.version} available" if new else "up to date")
+            if new and load_pref("update_announced", "") != new.version:
+                save_pref("update_announced", new.version)
+                self.available.emit(new)
+        self.result.emit(self.latest, err)

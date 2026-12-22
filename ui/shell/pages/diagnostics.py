@@ -83,11 +83,16 @@ class DiagnosticsPage(QWidget):
         copy = QPushButton("Copy report")
         copy.setToolTip("Copy these details and recent log lines to the clipboard")
         copy.clicked.connect(self.copy_report)
+        problem = QPushButton("Report a problem…")
+        problem.setToolTip("Save a report with phone numbers, addresses and names removed, "
+                           "and open a new issue on GitHub to attach it to")
+        problem.clicked.connect(self.report_problem)
         setup = QPushButton("Set-up check")
         setup.setToolTip("What OmniHook needs on this computer to take calls")
         setup.clicked.connect(lambda: ctx.command("navigate", "setup"))
         head.row.addWidget(setup)
         head.row.addWidget(copy)
+        head.row.addWidget(problem)
         outer.addWidget(head)
 
         scroll = QScrollArea()
@@ -239,5 +244,36 @@ class DiagnosticsPage(QWidget):
         out += [t for lv, t in list(self._log.buffer)[-200:] if lv >= logging.INFO]
         return "\n".join(x for x in out)
 
+    def _private_names(self) -> list[str]:
+        """Contact names (whole and each longer part) and the phone's own name."""
+        names: list[str] = []
+        try:
+            for c in self.ctx.contacts.all():
+                for n in (getattr(c, "display_name", ""), getattr(c, "effective_name", "")):
+                    if n:
+                        names.append(n)
+                        names += [w for w in n.split() if len(w) >= 4]
+        except Exception:
+            pass
+        names.append(getattr(self.ctx.state, "device_name", "") or "")
+        return names
+
+    def safe_report(self) -> str:
+        from pathlib import Path
+        from core.services.report import redact
+        text = self.report().replace(str(Path.home()), "~")
+        return redact(text, self._private_names())
+
     def copy_report(self):
-        QGuiApplication.clipboard().setText(self.report())
+        QGuiApplication.clipboard().setText(self.safe_report())
+
+    def report_problem(self):
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+        from core.services import report
+        path = report.save(self.safe_report())
+        logging.getLogger(__name__).info("Problem report saved (%d bytes)", path.stat().st_size)
+        QDesktopServices.openUrl(QUrl(report.ISSUES))
+        from ui.shell.components.toast import show_toast
+        show_toast(self, f"Report saved as ~/{path.name}.\nAttach it to the GitHub issue that "
+                         "just opened, and say what happened.")

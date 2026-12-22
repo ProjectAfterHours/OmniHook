@@ -22,6 +22,7 @@ from core.services import desktop
 from core.services.contacts import ContactService
 from core.services.suggest import SuggestionIndex
 from core.state import AppState, CallPhase, Connection
+from core.version import __version__
 from ui.design.theme import ThemeManager, normalise_mode
 from ui.shell import incoming
 from ui.shell.call_view import CallView
@@ -78,8 +79,8 @@ class ShellWindow(QWidget):
     add_call_requested = pyqtSignal(str)       # number
     send_extension_requested = pyqtSignal()
     reconnect_requested = pyqtSignal()
-
     WATCH_AUDIO = True
+    CHECK_UPDATES = True                    # asks GitHub once a day; tests turn it off
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
@@ -143,10 +144,19 @@ class ShellWindow(QWidget):
                 self.intelligence = IntelligenceEngine(contacts, state, cfg, parent=self)
             except Exception:
                 logging.getLogger(__name__).exception("Call intelligence unavailable")
+        from core.services.update_check import UpdateCheck
+        self.updates = UpdateCheck(self)
+        self.updates.available.connect(self._announce_update)
+        self._update_nid = 0
+        if self.CHECK_UPDATES:
+            QTimer.singleShot(20_000, self.updates.check_if_due)
+            self._update_timer = QTimer(self, interval=6 * 3600 * 1000)
+            self._update_timer.timeout.connect(self.updates.check_if_due)
+            self._update_timer.start()
         self.ctx = ShellContext(state=state, contacts=contacts, cfg=cfg,
                                 dial=self._dial, command=self.command,
                                 suggestions=self.suggestions, audio_devices=self.audio_devices,
-                                intelligence=self.intelligence)
+                                intelligence=self.intelligence, updates=self.updates)
 
         root = QHBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -534,6 +544,9 @@ class ShellWindow(QWidget):
                 self.mute_requested.emit(key == "mute")
             elif key == "default":
                 self.present_call(force=True)
+        elif nid and nid == self._update_nid:
+            self.show_and_raise()
+            self.navigate("settings")
         elif nid and nid == self._setup_nid:
             self.show_and_raise()
             self.navigate("setup")
@@ -543,6 +556,13 @@ class ShellWindow(QWidget):
             elif key == "default":
                 self.show_and_raise()
                 self.navigate("recents")
+
+    def _announce_update(self, rel):
+        """Once per new version; it waits in Settings › About."""
+        if self.notifier.available:
+            self._update_nid = self.notifier.notify(
+                f"OmniHook {rel.version} is available",
+                f"You have {__version__}. Open Settings to get it.", actions=[("default", "Open Settings")])
 
     def show_and_raise(self):
         self.bring_forward(self)

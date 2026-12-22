@@ -47,6 +47,9 @@ class SetupPage(QWidget):
         self.again.clicked.connect(lambda: ctx.command("setup_action", "recheck"))
         self.list.body.addWidget(self.again, 0, Qt.AlignmentFlag.AlignLeft)
         col.addWidget(self.list)
+        from ui.shell.pages.getting_started import GettingStarted
+        self.getting_started = GettingStarted(ctx)
+        col.addWidget(self.getting_started)
         col.addStretch(1)
 
         self.buttons: dict[str, QPushButton] = {}

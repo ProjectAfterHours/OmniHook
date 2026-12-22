@@ -25,9 +25,9 @@ def codec_label(link: dict, codec: int) -> str:
     if link and link.get("running"):
         rate = link.get("sample_rate", 0)
         name = link.get("codec", "")
-        hd = "HD voice · " if rate >= 16000 else ""
-        return f"{hd}{name} {rate // 1000} kHz"
-    return {2: "HD voice · mSBC", 1: "CVSD"}.get(codec, "")
+        quality = "HD voice" if rate >= 16000 else "Standard voice"
+        return f"{quality} · {name} {rate // 1000} kHz"
+    return {2: "HD voice · mSBC", 1: "Standard voice · CVSD"}.get(codec, "")
 
 
 class IntelPanelHost(QFrame):
@@ -185,7 +185,8 @@ class CallView(QWidget):
         st = self.ctx.state
         text = codec_label(st.audio_link, st.codec) if st.call.phase == CallPhase.ACTIVE else ""
         self._codec.setText(text)
-        self._codec.setToolTip("Voice codec and sample rate negotiated for this call")
+        self._codec.setToolTip("HD voice (mSBC, 16 kHz) sounds clearer; standard voice (CVSD, 8 kHz) "
+                               "is the older narrowband phone sound. The phone picks it for each call.")
         self._codec.setVisible(bool(text))
 
     def _toggle_keypad(self, on: bool):

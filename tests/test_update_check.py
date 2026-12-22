@@ -1,0 +1,62 @@
+"""Update check: GitHub's latest release compared with this version; never installs."""
+from core.services import update_check as uc
+
+
+def test_versions_compare_as_numbers():
+    assert uc.is_newer("v2.0.10", "2.0.9")
+    assert uc.is_newer("2.1.0", "2.0.9")
+    assert not uc.is_newer("v2.0.9", "2.0.9")
+    assert not uc.is_newer("v2.0.8", "2.0.9")
+    assert not uc.is_newer("", "2.0.9")
+
+
+def test_release_read_from_github_reply():
+    r = uc.from_api({"tag_name": "v2.1.0", "html_url": "https://github.com/x/releases/tag/v2.1.0",
+                     "assets": [{"name": "a.sha256", "browser_download_url": "s"},
+                                {"name": "omnihook_2.1.0_amd64.deb", "browser_download_url": "d"}]})
+    assert r == uc.Release("2.1.0", "https://github.com/x/releases/tag/v2.1.0", "d")
+    assert uc.from_api({"tag_name": "v3.0.0", "prerelease": True}) is None
+    assert uc.from_api({"tag_name": "nightly"}) is None
+
+
+def test_newer_version_announced_once(qapp_or_none=None):
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    rel = uc.Release("99.0.0", "u", "")
+    u = uc.UpdateCheck(fetch=lambda: rel)
+    seen = []
+    u.available.connect(seen.append)
+    u.check()
+    u.check()
+    assert u.newer == rel and seen == [rel]                 # one notification per version
+    assert app is not None
+
+
+def test_up_to_date_and_offline():
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    u = uc.UpdateCheck(fetch=lambda: uc.Release("0.0.1", "u", ""))
+    u.check()
+    assert u.newer is None and not u.error and u.checked_at
+    def fail():
+        raise OSError("offline")
+    u2 = uc.UpdateCheck(fetch=fail)
+    u2.check()
+    assert u2.error == "offline" and u2.newer is None
+    assert app is not None
+
+
+def test_daily_check_respects_switch_and_last_check(monkeypatch):
+    from PyQt6.QtWidgets import QApplication
+    app = QApplication.instance() or QApplication([])
+    calls = []
+    u = uc.UpdateCheck(fetch=lambda: calls.append(1) or None)
+    uc.set_auto(False)
+    u.check_if_due()
+    assert calls == []
+    uc.set_auto(True)
+    u.check_if_due()
+    assert calls == [1]
+    u.check_if_due()                                        # checked less than a day ago
+    assert calls == [1]
+    assert app is not None

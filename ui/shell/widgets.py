@@ -317,6 +317,15 @@ class EmptyState(QWidget):
         v.addWidget(self._btn, 0, Qt.AlignmentFlag.AlignHCenter)
         self.retheme(palette())
 
+    def resizeEvent(self, e):
+        # Wrapped, centred text otherwise shrinks to a narrow column: give it
+        # its full width (up to 360) whatever the window size.
+        super().resizeEvent(e)
+        w = max(120, min(fs(360), self.width() - 48))
+        self._body.setFixedWidth(w)
+        self._title.setMaximumWidth(max(120, self.width() - 32))
+        self._title.setWordWrap(True)
+
     def set_text(self, title: str, body: str = "", button: str = "", icon_name: str = ""):
         self._title.setText(title)
         self._body.setText(body)

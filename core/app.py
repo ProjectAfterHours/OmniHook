@@ -148,29 +148,18 @@ class HandsFreeApp(QObject):
 
     # ── Initialisation helpers ────────────────────────────────────────────────
 
-    def _use_next_ui(self) -> bool:
-        import os
-        choice = os.environ.get("HANDSFREE_UI") or self._cfg.ui.shell
-        return choice == "next"
-
     def _init_ui(self):
-        if self._use_next_ui():
-            from ui.shell.main_window import ShellWindow as MainWindow
-            from ui.shell.tray import ShellTray as TrayIcon
-            from ui.shell.incoming import IncomingCallWindow
-            self._popup_cls = IncomingCallWindow
-            logger.info("Using the new OmniHook interface")
-        else:
-            from ui.main_window import MainWindow
-            from ui.tray import TrayIcon
-            self._popup_cls = None
-
-        if self._popup_cls:
-            self._window = MainWindow(self._store, self._state, self._cfg)
-            if getattr(self._window, "ctx", None) is not None:
-                self._window.ctx.call_levels = self._audio.take_levels
-        else:
-            self._window = MainWindow(self._store)
+        # The original HandsFree window ("classic") was removed in 2.0.10; a
+        # config or --ui asking for it gets OmniHook's interface.
+        if (self._cfg.ui.shell or "next") != "next":
+            logger.info("The classic interface was removed; using OmniHook's")
+        from ui.shell.main_window import ShellWindow as MainWindow
+        from ui.shell.tray import ShellTray as TrayIcon
+        from ui.shell.incoming import IncomingCallWindow
+        self._popup_cls = IncomingCallWindow
+        self._window = MainWindow(self._store, self._state, self._cfg)
+        if getattr(self._window, "ctx", None) is not None:
+            self._window.ctx.call_levels = self._audio.take_levels
         self._tray = TrayIcon()
         if hasattr(self._tray, "bind_state"):
             self._tray.bind_state(self._state)
