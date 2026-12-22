@@ -159,7 +159,7 @@ Architecture: $ARCH
 Maintainer: $MAINTAINER
 Installed-Size: $SIZE_KB
 Depends: $DEPENDS
-Recommends: apparmor, scrcpy, adb
+Recommends: apparmor, scrcpy, adb, pavucontrol
 Section: comm
 Priority: optional
 Homepage: https://github.com/ProjectAfterHours/OmniHook

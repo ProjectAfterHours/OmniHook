@@ -48,6 +48,7 @@ fi
 
 mapfile -t PKGS < <(grep -v '^\s*#' "$DEPS" | grep -v '^\s*$')
 PKGS+=(python3-venv)
+PKGS+=(pavucontrol)   # Volume Control: each app's own volume (recommended, like the .deb)
 
 echo "[1/3] Ubuntu packages:"
 printf '  %s\n' "${PKGS[@]}"

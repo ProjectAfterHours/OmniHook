@@ -240,6 +240,15 @@ when you no longer want it.
 
 ---
 
+## Volume of other apps
+
+OmniHook sets the speaker to your call volume during a call and puts it back
+afterwards. Each app also has its own volume, which Ubuntu remembers: if one
+app (Chrome, say) is quiet while others are fine, raise its slider while it's
+playing, in GNOME Settings › Sound › Volume Levels, or in **Volume Control**
+(pavucontrol, installed with OmniHook as a recommended package) under
+**Playback**.
+
 ## Configuration
 
 Settings are in the app (Settings page). Files:
