@@ -1,8 +1,16 @@
 #!/bin/sh
 # OmniHook's only install script. It loads OmniHook's AppArmor profile
-# (/etc/apparmor.d/omnihook) now instead of at the next restart. Nothing else.
+# (/etc/apparmor.d/omnihook) now instead of at the next restart, and clears a
+# "Go back" skip (below). Nothing else.
 set -e
 if [ "$1" = configure ] && command -v apparmor_parser >/dev/null 2>&1 \
         && [ -d /sys/kernel/security/apparmor ]; then
     apparmor_parser -r -T -W /etc/apparmor.d/omnihook || true
+fi
+# After "Go back" (packaging/omnihook-rollback) apt was told to skip one
+# version. Installing any OmniHook (the next release, or the same version
+# again) means that's settled: let apt offer every version again. The
+# rollback writes this file only after its install, so it isn't undone here.
+if [ "$1" = configure ]; then
+    rm -f /etc/apt/preferences.d/omnihook-skip
 fi

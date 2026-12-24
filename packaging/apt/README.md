@@ -8,6 +8,10 @@ arrive in Ubuntu's **Software Updater**, signed with ProjectAfterHours' key.
 - `omnihook-archive-keyring.gpg` → `/usr/share/keyrings/`: the public key apt
   checks signatures against. The package includes both only once this file
   exists.
+- `../omnihook-rollback` (in the package as `/usr/lib/omnihook/omnihook-rollback`):
+  Settings › About › "Go back to X" runs it through `pkexec`. It installs the
+  previous version, then writes `/etc/apt/preferences.d/omnihook-skip` so apt
+  doesn't offer the version you left; installing any OmniHook removes it.
 - `../apt-repo.sh` builds and signs the repository; the release workflow's
   `apt` job runs it on every release and publishes it with GitHub Pages.
 

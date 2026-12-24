@@ -248,6 +248,11 @@ signed by ProjectAfterHours so apt rejects anything else. OmniHook also tells
 you when one is out, and its button opens Software Updater. (How it works:
 [packaging/apt/README.md](packaging/apt/README.md).)
 
+If an update causes a problem, **Settings › About › Go back to …** installs
+the version before it again (Ubuntu asks for your password) and restarts
+OmniHook. Software Updater then skips the version you went back from, and
+offers the next release as usual.
+
 ## Volume of other apps
 
 OmniHook sets the speaker to your call volume during a call and puts it back

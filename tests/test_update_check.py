@@ -199,3 +199,54 @@ def test_software_updater_opened(monkeypatch):
     assert uc.open_software_updater() and started == [["update-manager"]]
     monkeypatch.setattr(shutil, "which", lambda n: None)
     assert not uc.open_software_updater()
+
+
+def test_previous_version_is_the_one_just_before():
+    assert uc.previous_version("2.0.12", ["2.0.12", "2.0.10", "2.0.11", "2.0.9"]) == "2.0.11"
+    assert uc.previous_version("2.0.0", ["2.0.0"]) == ""
+    assert uc.previous_version("2.0.12", []) == ""
+
+
+def test_versions_read_from_apt():
+    out = ("  omnihook |     2.0.11 | https://x/apt ./ Packages\n"
+           "  omnihook |     2.0.10 | https://x/apt ./ Packages\n"
+           "  other |     9.9 | https://y ./ Packages\n")
+    assert uc.available_versions(lambda cmd: out) == ["2.0.11", "2.0.10"]
+    def boom(cmd): raise OSError("no apt")
+    assert uc.available_versions(boom) == []
+
+
+def test_not_installed_through_apt_means_no_going_back(monkeypatch):
+    monkeypatch.setattr(uc, "apt_source_installed", lambda: False)
+    assert uc.previous_version("2.0.12") == ""
+
+
+def test_skipped_version_isnt_announced(monkeypatch, tmp_path):
+    from PyQt6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    skip = tmp_path / "omnihook-skip"
+    skip.write_text("Package: omnihook\nPin: version 99.0.0\nPin-Priority: -1\n")
+    monkeypatch.setattr(uc, "SKIP_FILE", str(skip))
+    assert uc.skipped_version() == "99.0.0"
+    u = uc.UpdateCheck(fetch=lambda: uc.Release("99.0.0", "u", "", apt=True))
+    seen = []
+    u.available.connect(seen.append)
+    u.check()
+    u._thread.wait(3000) if u._thread else None
+    QApplication.processEvents()
+    assert u.newer is None and seen == []
+    u.latest = uc.Release("99.0.1", "u", "", apt=True)       # the fixed release
+    assert u.newer is not None
+
+
+def test_rollback_runs_the_helper_through_pkexec():
+    assert uc.rollback_command("2.0.10", "2.0.11") == ["pkexec", uc.ROLLBACK, "2.0.10", "2.0.11"]
+
+
+def test_rollback_helper_accepts_only_versions():
+    import subprocess
+    from pathlib import Path
+    helper = Path(__file__).resolve().parents[1] / "packaging" / "omnihook-rollback"
+    for bad in (["2.0.10;rm -rf /", "2.0.11"], ["2.0.10", "x"], ["", ""], ["2.0.10", "-o foo"]):
+        r = subprocess.run(["sh", str(helper), *bad], capture_output=True, text=True)
+        assert r.returncode == 2 and "usage" in r.stderr

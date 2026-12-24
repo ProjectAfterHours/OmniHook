@@ -1866,3 +1866,62 @@ def test_attachment_names_never_overwrite(tmp_path):
     assert unique_name(tmp_path, "clip.mp4") == "clip (2).mp4"
     assert unique_name(tmp_path, "../../etc/passwd") == "passwd"     # no folders from the page
     assert unique_name(tmp_path, "") == "attachment"
+
+
+def _settings_with_previous(shell, monkeypatch, prev="2.0.9"):
+    from PyQt6.QtWidgets import QMessageBox
+    w, st, *_ = shell
+    s = w.pages["settings"]
+    s._prev_version = prev
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    restarted = []
+    monkeypatch.setattr(s, "restart_omnihook", lambda: restarted.append(1))
+    s._show_back()
+    return w, st, s, restarted
+
+
+def _run_rollback(s, qapp):
+    import time
+    s._upd_back.click()
+    end = time.monotonic() + 5
+    while s._rollback is not None and time.monotonic() < end:
+        qapp.processEvents()
+        time.sleep(0.02)
+
+
+def test_go_back_button_installs_previous_and_restarts(shell, qapp, monkeypatch):
+    from core.services import update_check as uc
+    asked = []
+    monkeypatch.setattr(uc, "rollback_command", lambda to, skip="": asked.append(to) or ["true"])
+    w, st, s, restarted = _settings_with_previous(shell, monkeypatch)
+    assert not s._upd_back.isHidden() and s._upd_back.text() == "Go back to 2.0.9"
+    _run_rollback(s, qapp)
+    assert asked == ["2.0.9"] and restarted == [1]
+
+
+def test_go_back_cancelled_or_failed_changes_nothing(shell, qapp, monkeypatch):
+    from core.services import update_check as uc
+    w, st, s, restarted = _settings_with_previous(shell, monkeypatch)
+    monkeypatch.setattr(uc, "rollback_command", lambda to, skip="": ["sh", "-c", "exit 126"])
+    _run_rollback(s, qapp)
+    assert restarted == [] and "Cancelled" in s._upd_note.text() and s._upd_back.isEnabled()
+    monkeypatch.setattr(uc, "rollback_command", lambda to, skip="": ["false"])
+    _run_rollback(s, qapp)
+    assert restarted == [] and "Couldn't go back" in s._upd_note.text()
+
+
+def test_go_back_not_during_a_call(shell, qapp, monkeypatch):
+    from core.services import update_check as uc
+    ran = []
+    monkeypatch.setattr(uc, "rollback_command", lambda to, skip="": ran.append(1) or ["true"])
+    w, st, s, restarted = _settings_with_previous(shell, monkeypatch)
+    monkeypatch.setattr(s, "_in_call", lambda: True)
+    s._show_back()
+    assert not s._upd_back.isEnabled()
+    s._go_back()
+    assert ran == []
+
+
+def test_no_go_back_without_an_earlier_version(shell, qapp, monkeypatch):
+    w, st, s, _ = _settings_with_previous(shell, monkeypatch, prev="")
+    assert s._upd_back.isHidden()

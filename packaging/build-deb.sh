@@ -88,6 +88,9 @@ runpy.run_path("/usr/lib/$PKG/main.py", run_name="__main__")
 LAUNCHER
 chmod 0755 "$D/usr/bin/$PKG"
 
+# "Go back one version" helper, run as root through pkexec (Settings › About).
+install -Dm0755 "$ROOT/packaging/omnihook-rollback" "$LIB/omnihook-rollback"
+
 # AppArmor profile (an /etc file: dpkg keeps local edits on upgrade).
 install -Dm0644 "$ROOT/packaging/apparmor/$PKG" "$D/etc/apparmor.d/$PKG"
 

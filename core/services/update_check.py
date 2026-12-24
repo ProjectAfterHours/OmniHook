@@ -122,6 +122,54 @@ def fetch_latest() -> Optional[Release]:
         return from_page_url(r.geturl())
 
 
+# ── going back one version ──────────────────────────────────────────────────
+ROLLBACK = "/usr/lib/omnihook/omnihook-rollback"      # packaging/omnihook-rollback
+SKIP_FILE = "/etc/apt/preferences.d/omnihook-skip"    # it writes this
+
+
+def skipped_version() -> str:
+    """The version "Go back" told apt to skip, or ""."""
+    try:
+        with open(SKIP_FILE) as f:
+            m = re.search(r"^Pin:\s*version\s+(\S+)", f.read(), re.M)
+        return m.group(1) if m else ""
+    except OSError:
+        return ""
+
+
+def available_versions(run=None) -> list[str]:
+    """Every OmniHook version apt can install, from its sources."""
+    import subprocess
+    run = run or (lambda cmd: subprocess.run(cmd, capture_output=True, text=True, timeout=10).stdout)
+    try:
+        out = run(["apt-cache", "madison", "omnihook"])
+    except Exception:
+        return []
+    found = []
+    for line in out.splitlines():
+        parts = [p.strip() for p in line.split("|")]
+        if len(parts) >= 2 and parts[0] == "omnihook" and parse(parts[1]):
+            found.append(parts[1])
+    return found
+
+
+def previous_version(installed: str = "", versions: Optional[list] = None) -> str:
+    """The version just before the installed one that apt can install, or ""
+    (not installed through apt, or nothing older)."""
+    installed = installed or __version__              # the real one, never the pretend one
+    if versions is None:
+        if not (apt_source_installed() and os.path.exists(ROLLBACK)):
+            return ""
+        versions = available_versions()
+    older = [v for v in versions if parse(v) < parse(installed)]
+    return max(older, key=parse) if older else ""
+
+
+def rollback_command(to: str, skip: str = "") -> list[str]:
+    """pkexec: GNOME asks for the password, then the helper runs as root."""
+    return ["pkexec", ROLLBACK, to, skip or __version__]
+
+
 def open_software_updater() -> bool:
     """Ubuntu's Software Updater: it checks its sources (OmniHook's included)
     and installs the update. False if it isn't there."""
@@ -172,7 +220,10 @@ class UpdateCheck(QObject):
 
     @property
     def newer(self) -> Optional[Release]:
-        return self.latest if self.latest and is_newer(self.latest.version) else None
+        rel = self.latest
+        if rel is None or not is_newer(rel.version) or rel.version == skipped_version():
+            return None                    # a version you went back from isn't "available"
+        return rel
 
     def check_on_start(self) -> None:
         """Every start (when switched on): a newer release shows up as soon as

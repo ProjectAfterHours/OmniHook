@@ -1,6 +1,8 @@
 """Settings: phone, calling, audio, appearance, about."""
 from __future__ import annotations
 
+import logging
+
 from PyQt6.QtCore import QProcess, Qt, QTimer
 from PyQt6.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QProgressBar, QPushButton, QScrollArea,
@@ -14,6 +16,8 @@ from core.state import CallPhase, Connection
 from core.version import __version__
 from ui.shell.context import ShellContext
 from ui.shell.widgets import Card, PageHeader, Switch, form_row, hline, label, page_layout, palette
+
+logger = logging.getLogger(__name__)
 
 
 def _slider(lo: int, hi: int, value: int) -> QSlider:
@@ -475,6 +479,14 @@ class SettingsPage(QWidget):
         bh.setContentsMargins(0, 0, 0, 0)
         bh.addWidget(self._upd_get)
         bh.addWidget(self._upd_check)
+        # Go back one version, if a release causes a problem (installed through apt)
+        self._upd_back = QPushButton()
+        self._upd_back.hide()
+        self._upd_back.clicked.connect(self._go_back)
+        bh.addWidget(self._upd_back)
+        from core.services import update_check as _uc
+        self._prev_version = _uc.previous_version()
+        self._rollback = None
         self._upd_row = form_row("Updates", btns, "")
         self._upd_note = label("", "caption", wrap=True)
         self._upd_row.layout().itemAt(0).layout().addWidget(self._upd_note)
@@ -514,6 +526,72 @@ class SettingsPage(QWidget):
             return
         QDesktopServices.openUrl(QUrl(rel.url))
 
+    # ── going back one version ───────────────────────────────────────────────
+    def _in_call(self) -> bool:
+        return bool(getattr(self.ctx.state, "calls", ()))
+
+    def _show_back(self):
+        prev = self._prev_version
+        self._upd_back.setVisible(bool(prev))
+        if prev:
+            self._upd_back.setText(f"Go back to {prev}")
+            busy = self._rollback is not None
+            self._upd_back.setEnabled(not busy and not self._in_call())
+            self._upd_back.setToolTip("Not during a call" if self._in_call() else
+                                      f"Install OmniHook {prev} again if this version causes a problem")
+
+    def _go_back(self):
+        from PyQt6.QtCore import QProcess
+        from PyQt6.QtWidgets import QMessageBox
+        from core.services import update_check as uc
+        prev = self._prev_version
+        if not prev or self._rollback is not None or self._in_call():
+            return
+        r = QMessageBox.question(
+            self, f"Go back to OmniHook {prev}",
+            f"Install OmniHook {prev} in place of {__version__}, then restart OmniHook?\n\n"
+            f"Your settings, contacts and Messages stay as they are. Software Updater "
+            f"won't offer {__version__} again; the next release arrives as usual.\n\n"
+            "Ubuntu asks for your password.")
+        if r != QMessageBox.StandardButton.Yes:
+            return
+        logger.info("Updates: going back to %s", prev)
+        p = QProcess(self)
+        p.finished.connect(lambda code, _st, prev=prev: self._went_back(code, prev))
+        self._rollback = p
+        cmd = uc.rollback_command(prev)
+        p.start(cmd[0], cmd[1:])
+        self._set_upd_note(f"Going back to {prev}…")
+        self._show_back()
+
+    def _went_back(self, code: int, prev: str):
+        self._rollback = None
+        if code != 0:
+            logger.info("Updates: going back didn't happen (exit %d)", code)
+            self._set_upd_note("Cancelled; nothing changed." if code in (126, 127) else
+                               f"Couldn't go back to {prev}; nothing changed. "
+                               "Try Software Updater, or run sudo apt update first.")
+            self._show_back()
+            return
+        logger.info("Updates: went back to %s; restarting", prev)
+        self._set_upd_note(f"OmniHook {prev} is installed. Restarting…", good=True)
+        self.restart_omnihook()
+
+    def restart_omnihook(self):
+        """Quit, then start again once this process has gone (it's one at a time).
+        Never in a call: that waits for Quit OmniHook from the tray."""
+        import os
+        from PyQt6.QtCore import QProcess
+        if self._in_call():
+            self._set_upd_note("Installed. Quit OmniHook from the tray after your call "
+                               "and open it again to use it.")
+            return
+        QProcess.startDetached("sh", ["-c", f"while kill -0 {os.getpid()} 2>/dev/null; "
+                                            "do sleep 0.3; done; exec omnihook"])
+        win = self.window()
+        if hasattr(win, "quit_requested"):
+            win.quit_requested.emit()
+
     def _set_upd_note(self, text: str, good: bool = False):
         if self._upd_note is not None:
             self._upd_note.setText(text)
@@ -543,10 +621,13 @@ class SettingsPage(QWidget):
             self._set_upd_note(f"You have the latest version ({__version__}).", good=True)
         else:
             self._set_upd_note("")
+        self._show_back()
 
     # ── State ────────────────────────────────────────────────────────────────
     def _on_state(self, name: str):
         st = self.ctx.state
+        if name == "calls" and hasattr(self, "_upd_back"):
+            self._show_back()
         if name in ("devices", "connection"):
             cur = self._device.currentData()
             self._device.blockSignals(True)

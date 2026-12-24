@@ -1,0 +1,36 @@
+#!/bin/sh
+# Go back one OmniHook version: Settings › About › Updates › "Go back to X".
+# Run as root through pkexec (GNOME asks for the password):
+#
+#   pkexec /usr/lib/omnihook/omnihook-rollback <version-to-install> <version-to-skip>
+#
+# 1. Installs omnihook=<version-to-install> from the apt sources (OmniHook's
+#    is signed: apt checks it as it does an update).
+# 2. Then tells apt never to offer <version-to-skip> again
+#    (/etc/apt/preferences.d/omnihook-skip), so Software Updater doesn't put
+#    the problem release straight back. Only that one version: the next
+#    release is offered as usual, and installing it removes this file
+#    (packaging/debian/postinst).
+# Nothing else; it accepts only version numbers.
+set -eu
+
+VERSION_RE='^[0-9]+(\.[0-9]+){1,3}$'
+TO="${1:-}"
+SKIP="${2:-}"
+if ! printf '%s' "$TO" | grep -Eq "$VERSION_RE" || ! printf '%s' "$SKIP" | grep -Eq "$VERSION_RE"; then
+    echo "usage: $0 <version-to-install> <version-to-skip>" >&2
+    exit 2
+fi
+
+export DEBIAN_FRONTEND=noninteractive
+apt-get install -y --allow-downgrades --no-install-recommends \
+    -o Dpkg::Options::=--force-confold "omnihook=$TO"
+
+cat > /etc/apt/preferences.d/omnihook-skip <<EOF
+# Written by OmniHook's "Go back to $TO" (Settings › About › Updates):
+# don't offer OmniHook $SKIP again. Installing a newer OmniHook removes this.
+Package: omnihook
+Pin: version $SKIP
+Pin-Priority: -1
+EOF
+echo "OmniHook $TO installed; $SKIP won't be offered again."
