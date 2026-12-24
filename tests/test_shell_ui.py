@@ -1758,6 +1758,8 @@ def test_settings_shows_an_available_update(shell, qapp):
     w.updates._fetch = lambda: uc.Release("0.0.1", "u", "")
     s._upd_check.click()
     assert s._upd_get.isHidden() and "latest" in s._upd_note.text()
+    from ui.shell.widgets import palette
+    assert palette().success in s._upd_note.styleSheet()    # green when up to date
     assert any("99.0.0" in n[0] for n in w.notifier.sent)    # announced once
 
 
@@ -1810,3 +1812,43 @@ def test_getting_started_on_setup_page(shell, qapp):
     assert "call" not in g.buttons or g.buttons["call"].text() == "Open Dialer"
     g._go("call")
     assert w._page == "dialer"
+
+
+def test_voice_dial_level_line_while_listening(shell, qapp, monkeypatch):
+    from PyQt6.QtCore import QObject, pyqtSignal
+    from core.intelligence import VoiceState, registry
+    from intelligence import mic
+
+    class Fake(QObject):
+        state_changed = pyqtSignal(object)
+        intent = pyqtSignal(object)
+        def available(self): return True
+        def start(self): self.state_changed.emit(VoiceState.LISTENING)
+        def cancel(self): self.state_changed.emit(VoiceState.READY)
+
+    w, st, *_ = shell
+    connect(st)
+    fake = Fake()
+    registry.set_voice_provider(fake)
+    try:
+        e = w.pages["dialer"].entry
+        monkeypatch.setattr(mic, "current_level", lambda: 0.7)
+        e.voice.click()
+        assert not e.voice_meter.isHidden() and e._voice_meter_timer.isActive()
+        e._tick_voice_meter()
+        assert e.voice_meter.level == 0.7
+        assert e.voice_meter.width() > 0 and e.voice_meter.parentWidget() is e._meter_row
+        fake.state_changed.emit(VoiceState.PROCESSING)
+        assert e.voice_meter.isHidden() and not e._voice_meter_timer.isActive()
+    finally:
+        registry.clear()
+
+
+def test_attachment_names_never_overwrite(tmp_path):
+    from ui.shell.pages.messages import unique_name
+    assert unique_name(tmp_path, "clip.mp4") == "clip.mp4"
+    (tmp_path / "clip.mp4").write_bytes(b"x")
+    (tmp_path / "clip (1).mp4").write_bytes(b"x")
+    assert unique_name(tmp_path, "clip.mp4") == "clip (2).mp4"
+    assert unique_name(tmp_path, "../../etc/passwd") == "passwd"     # no folders from the page
+    assert unique_name(tmp_path, "") == "attachment"

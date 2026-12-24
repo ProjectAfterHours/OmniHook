@@ -257,6 +257,17 @@ class NumberEntry(QWidget):
         self.voice_chip.setCursor(Qt.CursorShape.PointingHandCursor)
         self.voice_chip.clicked.connect(self.voice.click)
         v.addWidget(self.voice_chip, 0, Qt.AlignmentFlag.AlignHCenter)
+        # While listening, a thin line inside the pill moves with your voice,
+        # like the speaker and microphone buttons during a call.
+        from PyQt6.QtCore import QTimer
+        from ui.shell.components.controls import LevelBar
+        self._meter_row = QWidget()               # a thin strip just under the pill
+        self._meter_row.setFixedHeight(6)
+        v.addWidget(self._meter_row)
+        self.voice_meter = LevelBar(self._meter_row)
+        self._voice_meter_timer = QTimer(self, interval=50)
+        self._voice_meter_timer.timeout.connect(self._tick_voice_meter)
+        self.voice.state_changed.connect(self._update_voice_meter)
         self.voice.state_changed.connect(self._update_voice_chip)
         self.voice.state_changed.connect(self._voice_missed)
         self._voice_was = None
@@ -385,6 +396,28 @@ class NumberEntry(QWidget):
             self.voice_chip.setIcon(icons.icon("mic", p.accent, 16))
             self.voice_chip.setToolTip("Dial by voice (Ctrl+Shift+V). Works offline; "
                                        "you confirm before anything is dialled.")
+
+    def _update_voice_meter(self):
+        on = self.voice.state == VoiceState.LISTENING
+        if on and not self._voice_meter_timer.isActive():
+            self.voice_meter.level = 0.0
+            self._place_voice_meter()
+            self.voice_meter.show()
+            self._voice_meter_timer.start()
+        elif not on and self._voice_meter_timer.isActive():
+            self._voice_meter_timer.stop()
+            self.voice_meter.hide()
+
+    def _tick_voice_meter(self):
+        from intelligence import mic
+        self._place_voice_meter()                # the pill's text (and width) can change
+        self.voice_meter.push(mic.current_level())
+
+    def _place_voice_meter(self):
+        """Under the pill's straight part, as wide as it."""
+        c = self.voice_chip
+        inset = c.height() // 2
+        self.voice_meter.setGeometry(c.x() + inset, 2, max(0, c.width() - 2 * inset), 3)
 
     def _voice_missed(self):
         """Nothing understood: say which microphone was listening, since the

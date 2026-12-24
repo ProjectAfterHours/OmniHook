@@ -510,10 +510,12 @@ class SettingsPage(QWidget):
         if rel is not None:
             QDesktopServices.openUrl(QUrl(rel.url))
 
-    def _set_upd_note(self, text: str):
+    def _set_upd_note(self, text: str, good: bool = False):
         if self._upd_note is not None:
             self._upd_note.setText(text)
             self._upd_note.setVisible(bool(text))
+            # Up to date: green, at a glance
+            self._upd_note.setStyleSheet(f"color: {palette().success};" if good else "")
 
     def _show_updates(self):
         u = self.ctx.updates
@@ -529,7 +531,7 @@ class SettingsPage(QWidget):
         elif u is not None and u.error:
             self._set_upd_note("Couldn't reach GitHub. Check your internet connection and try again.")
         elif u is not None and u.checked_at:
-            self._set_upd_note(f"You have the latest version ({__version__}).")
+            self._set_upd_note(f"You have the latest version ({__version__}).", good=True)
         else:
             self._set_upd_note("")
 

@@ -19,6 +19,23 @@ logger = logging.getLogger(__name__)
 
 CHUNK = SAMPLE_RATE * 2 // 10       # 100 ms of s16le mono
 
+_level = 0.0                        # loudness of the last chunk heard, 0..1
+
+
+def current_level() -> float:
+    """How loud the microphone is while listening (0 when not), for the meter.
+    Only the loudness is kept; the audio itself goes to the recognizer."""
+    return _level
+
+
+def _measure(data: bytes) -> None:
+    global _level
+    from array import array
+    from audio.mic_level import level_from_samples
+    samples = array("h")
+    samples.frombytes(data[: len(data) // 2 * 2])
+    _level = level_from_samples(samples)
+
 
 def available() -> bool:
     return shutil.which("parec") is not None
@@ -50,6 +67,7 @@ def listen(recognizer, device: str = "", max_seconds: float = 7.0, silence_after
             data = proc.stdout.read(CHUNK)
             if not data:
                 break
+            _measure(data)
             if not opened:
                 opened = True
                 started = last_change = time.monotonic()   # the 7 s starts now
@@ -73,6 +91,8 @@ def listen(recognizer, device: str = "", max_seconds: float = 7.0, silence_after
                 break
         return recognizer.final()
     finally:
+        global _level
+        _level = 0.0
         logger.info("Voice: stopped listening after %.1f s (%s)", time.monotonic() - started, why)
         proc.terminate()
         try:

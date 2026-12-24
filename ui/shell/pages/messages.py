@@ -49,6 +49,45 @@ def enabled() -> bool:
     return bool(load_pref("messages_enabled", False))
 
 
+def downloads_folder():
+    """The user's Downloads folder (XDG; ~/Downloads if unset)."""
+    from pathlib import Path
+    from PyQt6.QtCore import QStandardPaths
+    p = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DownloadLocation)
+    folder = Path(p) if p else Path.home() / "Downloads"
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
+
+
+def unique_name(folder, name: str) -> str:
+    """name, or "name (1).ext", "name (2).ext"… so nothing is overwritten."""
+    from pathlib import Path
+    name = Path(name).name or "attachment"           # no folders from the page
+    if not (Path(folder) / name).exists():
+        return name
+    stem, ext = Path(name).stem, Path(name).suffix
+    n = 1
+    while (Path(folder) / f"{stem} ({n}){ext}").exists():
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+
+def show_in_files(path) -> None:
+    """Open the folder in Files with the file selected (GNOME's FileManager1)."""
+    import subprocess
+    from PyQt6.QtCore import QUrl
+    try:
+        subprocess.Popen(["gdbus", "call", "--session", "--dest", "org.freedesktop.FileManager1",
+                          "--object-path", "/org/freedesktop/FileManager1",
+                          "--method", "org.freedesktop.FileManager1.ShowItems",
+                          f"['{bytes(QUrl.fromLocalFile(str(path)).toEncoded()).decode().replace(chr(39), '%27')}']",
+                          ""],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except Exception:
+        from PyQt6.QtGui import QDesktopServices
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+
+
 def unread_from_title(title: str) -> int:
     m = _UNREAD.match(title or "")
     return int(m.group(1)) if m else 0
@@ -255,6 +294,8 @@ class MessagesPage(QWidget):
     def __init__(self, ctx, host=None, parent=None):
         super().__init__(parent)
         self.ctx, self.host = ctx, host
+        self._downloads: list = []          # attachments being saved (kept alive)
+        self._saved: dict = {}              # notification id → saved file
         self.view = None
         self.page = None
         self.profile = None
@@ -524,6 +565,7 @@ class MessagesPage(QWidget):
         self.profile.setNotificationPresenter(self._present)
         self._font_block = _FontBlock(self)
         self.profile.setUrlRequestInterceptor(self._font_block)
+        self.profile.downloadRequested.connect(self._download)
         self.page = _Page(self.profile, self)
         self._apply_text(*text_prefs())
         self.page.permissionRequested.connect(self._permission)
@@ -622,8 +664,57 @@ class MessagesPage(QWidget):
         logger.info("Messages: all read — cleared %d notification(s)", len(self._notes))
         self._notes.clear()
 
+    # ── attachments ──────────────────────────────────────────────────────────
+    def _download(self, req):
+        """An attachment saved from Google's page: into Downloads, never over an
+        existing file. Without this, Qt's web engine cancels every download."""
+        folder = downloads_folder()
+        name = unique_name(folder, req.downloadFileName() or "attachment")
+        req.setDownloadDirectory(str(folder))
+        req.setDownloadFileName(name)
+        self._downloads.append(req)
+        req.isFinishedChanged.connect(lambda r=req: self._download_done(r))
+        req.accept()
+        logger.info("Messages: saving an attachment (%d bytes expected)", max(0, req.totalBytes()))
+        from ui.shell.components.toast import show_toast
+        show_toast(self, f"Saving {name} to Downloads…")
+
+    def _download_done(self, req):
+        if not req.isFinished():
+            return
+        if req in self._downloads:
+            self._downloads.remove(req)
+        from pathlib import Path as _P
+        from ui.shell.components.toast import show_toast
+        path = _P(req.downloadDirectory()) / req.downloadFileName()
+        if req.state() != req.DownloadState.DownloadCompleted:
+            why = req.interruptReasonString() or "it was cancelled"
+            logger.info("Messages: attachment not saved (%s)", why)
+            show_toast(self, f"Couldn't save {path.name}: {why}")
+            return
+        logger.info("Messages: attachment saved (%d bytes)", req.receivedBytes())
+        notifier = getattr(self.host, "notifier", None)
+        if notifier is not None and notifier.available:
+            nid = notifier.notify(f"Saved {path.name}", "In your Downloads folder",
+                                  actions=[("default", "Open"), ("folder", "Show in Files")])
+            if nid:
+                self._saved[nid] = path
+        else:
+            show_toast(self, f"Saved {path.name} to Downloads")
+
+    def _open_saved(self, path, key: str):
+        from PyQt6.QtCore import QUrl
+        from PyQt6.QtGui import QDesktopServices
+        if key == "folder":
+            show_in_files(path)
+        else:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+
     def notification_action(self, nid: int, _key: str) -> bool:
         """True if it was one of ours: open that conversation in OmniHook."""
+        if nid in self._saved:
+            self._open_saved(self._saved.pop(nid), _key)
+            return True
         entry = self._notes.pop(nid, None)
         if entry is None:
             return False
