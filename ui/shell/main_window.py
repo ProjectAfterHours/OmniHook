@@ -609,18 +609,27 @@ class ShellWindow(QWidget):
         if screen is None or not self.WATCH_CHARGING:
             return
         screen.charging.connect(self._on_charging)
-        screen.changed.connect(self.check_charging)       # reachable now (or not)
+        self.state.changed.connect(lambda name: name == "connection" and self.check_charging())
+        screen.changed.connect(lambda: self.check_charging(probe=False))   # reachable now (or not)
         self._charging_timer.start()
         QTimer.singleShot(3_000, self.check_charging)
 
-    def check_charging(self):
+    def check_charging(self, probe: bool = True):
+        """probe: also ask adb whether the phone is there. Phone screen only
+        checks while its page or the Dialer is open, so without this a phone
+        plugged in while you're on another page would never be noticed. (Its
+        answer comes back through screen.changed, which calls this without
+        probing, so it doesn't ask again in a loop.)"""
         screen = self._phone_screen()
         if screen is None:
             return
         if self.state.connected and screen.reachable:
             screen.read_charging()
-        elif self.state.phone.charging is not None:
+            return
+        if self.state.phone.charging is not None:
             self._on_charging(None)
+        if probe and self.state.connected and not screen.is_open:
+            screen.refresh()                     # in the background
 
     def _on_charging(self, value):
         if self.state.phone.charging != value and (self.state.connected or value is None):

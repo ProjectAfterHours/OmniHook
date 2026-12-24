@@ -2096,3 +2096,17 @@ def test_charging_shown_from_adb_and_cleared_when_unreachable(shell, qapp, monke
     screen._test_reachable = False
     w.check_charging()
     assert st.phone.charging is None                      # unknown again, no bolt
+
+
+def test_charging_check_asks_adb_when_phone_screen_isnt_open(shell, qapp, monkeypatch):
+    """The phone plugged in while another page is showing is still noticed."""
+    w, st, *_ = shell
+    connect(st)
+    screen = w.pages["phone_screen"].screen
+    asked = []
+    monkeypatch.setattr(type(screen), "reachable", property(lambda s: False))
+    monkeypatch.setattr(screen, "refresh", lambda *a, **k: asked.append(1))
+    w.check_charging()                                     # the minute timer
+    assert asked == [1]
+    w.check_charging(probe=False)                          # Phone screen's own answer: no loop
+    assert asked == [1]
