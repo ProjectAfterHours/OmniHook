@@ -521,6 +521,10 @@ class SettingsPage(QWidget):
         from PyQt6.QtCore import QUrl
         from PyQt6.QtGui import QDesktopServices
         u = self.ctx.updates
+        from core.services.update_check import installed_version
+        if installed_version():
+            self.restart_omnihook()
+            return
         rel = u.newer if u is not None else None
         if rel is None:
             return
@@ -534,7 +538,8 @@ class SettingsPage(QWidget):
         return bool(getattr(self.ctx.state, "calls", ()))
 
     def _show_back(self):
-        prev = self._prev_version
+        from core.services.update_check import installed_version
+        prev = "" if installed_version() else self._prev_version    # restart first
         self._upd_back.setVisible(bool(prev))
         if prev:
             self._upd_back.setText(f"Go back to {prev}")
@@ -583,17 +588,10 @@ class SettingsPage(QWidget):
     def restart_omnihook(self):
         """Quit, then start again once this process has gone (it's one at a time).
         Never in a call: that waits for Quit OmniHook from the tray."""
-        import os
-        from PyQt6.QtCore import QProcess
-        if self._in_call():
+        win = self.window()
+        if self._in_call() or not hasattr(win, "restart_app") or not win.restart_app():
             self._set_upd_note("Installed. Quit OmniHook from the tray after your call "
                                "and open it again to use it.")
-            return
-        QProcess.startDetached("sh", ["-c", f"while kill -0 {os.getpid()} 2>/dev/null; "
-                                            "do sleep 0.3; done; exec omnihook"])
-        win = self.window()
-        if hasattr(win, "quit_requested"):
-            win.quit_requested.emit()
 
     def _set_upd_note(self, text: str, good: bool = False):
         if self._upd_note is not None:
@@ -606,8 +604,14 @@ class SettingsPage(QWidget):
         u = self.ctx.updates
         self._upd_check.setEnabled(u is not None and not u.busy)
         new = u.newer if u is not None else None
-        self._upd_get.setVisible(new is not None)
-        if new is not None:
+        from core.services.update_check import installed_version, kind_note as _kn
+        waiting = installed_version()
+        self._upd_get.setVisible(new is not None or bool(waiting))
+        if waiting:
+            self._upd_get.setText("Restart OmniHook")
+            self._set_upd_note(f"OmniHook {waiting} is installed; you're running {__version__}. "
+                               + _kn(waiting) + "Restart OmniHook to use it.")
+        elif new is not None:
             from core.services.update_check import current, kind_note
             what = f"OmniHook {new.version} is available; you have {current()}. " + kind_note(new.version)
             if new.apt:

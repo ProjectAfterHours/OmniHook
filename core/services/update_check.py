@@ -164,6 +164,21 @@ def skipped_version() -> str:
     return s[-1] if s else ""
 
 
+def installed_version() -> str:
+    """A different OmniHook installed underneath this running one (Software
+    Updater replaced the files), or "". Only for installed copies: a git
+    checkout's VERSION changes while developing."""
+    from core import version
+    from core.services.desktop import PACKAGED
+    if not PACKAGED:
+        return ""
+    try:
+        v = version._VERSION_FILE.read_text().strip()
+    except OSError:
+        return ""                          # mid-upgrade, or removed
+    return v if parse(v) and v != __version__ else ""
+
+
 def went_back_from() -> str:
     """The version "Go back" left, if it's newer than this one and we haven't
     asked about it yet: OmniHook asks once what went wrong."""

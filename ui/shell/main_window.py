@@ -81,7 +81,8 @@ class ShellWindow(QWidget):
     reconnect_requested = pyqtSignal()
     WATCH_AUDIO = True
     CHECK_UPDATES = True
-    ASK_AFTER_GOING_BACK = True                    # asks GitHub at start and daily; tests turn it off
+    ASK_AFTER_GOING_BACK = True
+    WATCH_INSTALLED = True                    # asks GitHub at start and daily; tests turn it off
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
@@ -158,6 +159,14 @@ class ShellWindow(QWidget):
             self._update_timer = QTimer(self, interval=6 * 3600 * 1000)
             self._update_timer.timeout.connect(self.updates.check_if_due)
             self._update_timer.start()
+        # Updated underneath (Software Updater doesn't restart apps): say so
+        # once, never during a call, with a Restart button.
+        self._installed_nid = 0
+        self._installed_told = ""
+        self._installed_timer = QTimer(self, interval=60_000)
+        self._installed_timer.timeout.connect(self.check_installed)
+        if self.WATCH_INSTALLED:
+            self._installed_timer.start()
         self.ctx = ShellContext(state=state, contacts=contacts, cfg=cfg,
                                 dial=self._dial, command=self.command,
                                 suggestions=self.suggestions, audio_devices=self.audio_devices,
@@ -210,6 +219,8 @@ class ShellWindow(QWidget):
 
         self._shortcuts()
         state.changed.connect(self._on_state)
+        state.changed.connect(lambda name: name == "calls" and self.WATCH_INSTALLED
+                              and self.check_installed())
         incoming.set_host(self)
 
         settings = QSettings("OmniHook", "OmniHook")
@@ -549,6 +560,8 @@ class ShellWindow(QWidget):
                 self.mute_requested.emit(key == "mute")
             elif key == "default":
                 self.present_call(force=True)
+        elif nid and nid == self._installed_nid:
+            self.restart_app()
         elif nid and nid == self._went_back_nid:
             self.report_going_back()
         elif nid and nid == self._update_nid:
@@ -580,6 +593,40 @@ class ShellWindow(QWidget):
             body = kind_note(rel.version) + body
             self._update_nid = self.notifier.notify(
                 f"OmniHook {rel.version} is available", body, actions=[("default", button)])
+
+    def in_call(self) -> bool:
+        return bool(getattr(self.ctx.state, "calls", ()))
+
+    def check_installed(self):
+        """Another version installed underneath: tell once (after any call)."""
+        from core.services import update_check as uc
+        v = uc.installed_version()
+        if not v or v == self._installed_told or self.in_call():
+            return
+        self._installed_told = v
+        logger.info("Updates: %s installed while %s runs; asking to restart", v, __version__)
+        page = self.pages.get("settings")
+        if page is not None and hasattr(page, "_show_updates"):
+            page._show_updates()
+        if self.notifier.available:
+            self._installed_nid = self.notifier.notify(
+                f"OmniHook {v} is installed",
+                uc.kind_note(v) + "Restart OmniHook to use it.",
+                actions=[("default", "Restart OmniHook")])
+
+    def restart_app(self) -> bool:
+        """Quit, then start again once this process has gone (one runs at a
+        time). Never during a call: False, and nothing happens."""
+        import os
+        from PyQt6.QtCore import QProcess
+        if self.in_call():
+            logger.info("Updates: restart put off: a call is in progress")
+            return False
+        logger.info("Updates: restarting OmniHook")
+        QProcess.startDetached("sh", ["-c", f"while kill -0 {os.getpid()} 2>/dev/null; "
+                                            "do sleep 0.3; done; exec omnihook"])
+        self.quit_requested.emit()
+        return True
 
     def ask_after_going_back(self):
         """After "Go back", once: what went wrong? A report gets it fixed."""

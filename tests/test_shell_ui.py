@@ -1955,3 +1955,40 @@ def test_issue_title_carries_only_the_version():
     from core.services import report
     assert report.issue_url() == report.ISSUES
     assert report.issue_url("Went back from 2.0.12") == report.ISSUES + "?title=Went%20back%20from%202.0.12"
+
+
+def test_installed_underneath_asks_once_to_restart(shell, qapp, monkeypatch):
+    from core.services import update_check as uc
+    w, *_ = shell
+    sent, restarts = [], []
+    monkeypatch.setattr(uc, "installed_version", lambda: "99.0.0")
+    monkeypatch.setattr(w.notifier, "available", True, raising=False)
+    monkeypatch.setattr(w.notifier, "notify", lambda title, body, actions=None: sent.append(title) or 55)
+    monkeypatch.setattr(w, "restart_app", lambda: restarts.append(1) or True)
+    monkeypatch.setattr(w, "in_call", lambda: True)
+    w.check_installed()
+    assert sent == []                                      # never during a call
+    monkeypatch.setattr(w, "in_call", lambda: False)
+    w.check_installed()
+    w.check_installed()
+    assert sent == ["OmniHook 99.0.0 is installed"]        # once
+    w._on_notification_action(55, "default")
+    assert restarts == [1]
+    s = w.pages["settings"]
+    s._show_updates()
+    assert s._upd_get.text() == "Restart OmniHook" and "99.0.0 is installed" in s._upd_note.text()
+    assert s._upd_back.isHidden()                          # restart first
+    s._upd_get.click()
+    assert restarts == [1, 1]
+
+
+def test_restart_never_during_a_call(shell, qapp, monkeypatch):
+    from PyQt6.QtCore import QProcess
+    w, *_ = shell
+    started, quits = [], []
+    monkeypatch.setattr(QProcess, "startDetached", lambda *a: started.append(a) or True)
+    w.quit_requested.connect(lambda: quits.append(1))
+    monkeypatch.setattr(w, "in_call", lambda: True)
+    assert w.restart_app() is False and started == [] and quits == []
+    monkeypatch.setattr(w, "in_call", lambda: False)
+    assert w.restart_app() is True and len(started) == 1 and quits == [1]

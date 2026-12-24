@@ -333,3 +333,22 @@ def test_helper_writes_no_skip_if_install_fails(tmp_path):
     r = subprocess.run(["sh", str(tmp_path / "rollback"), "2.0.10", "2.0.11"],
                        capture_output=True, text=True, env=env)
     assert r.returncode != 0 and not skip.exists()
+
+
+def test_installed_version_underneath(monkeypatch, tmp_path):
+    import importlib
+    from core import version
+    from core.services import desktop
+    real = importlib.reload(uc)                            # the real one, not the test stub
+    vf = tmp_path / "VERSION"
+    monkeypatch.setattr(version, "_VERSION_FILE", vf)
+    monkeypatch.setattr(desktop, "PACKAGED", True)
+    vf.write_text(real.__version__ + "\n")
+    assert real.installed_version() == ""                  # same as running
+    vf.write_text("99.0.0\n")
+    assert real.installed_version() == "99.0.0"
+    vf.unlink()
+    assert real.installed_version() == ""                  # mid-upgrade
+    vf.write_text("99.0.0\n")
+    monkeypatch.setattr(desktop, "PACKAGED", False)
+    assert real.installed_version() == ""                  # a git checkout: never
