@@ -267,8 +267,13 @@ class PhoneScreen(QObject):
             self._open_after_check = False
             return
         if self._busy:
+            # Asked again mid-check (adb reports a phone several times as it
+            # connects: "connecting", then "ready"): check once more after,
+            # or the last change would be missed.
+            self._again = True
             return
         self._busy = True
+        self._again = False
         import time
         addr = self.wifi_address
         connect = ""
@@ -346,6 +351,12 @@ class PhoneScreen(QObject):
         logger.info("Phone screen: back to USB only")
 
     def _on_checked(self, st: Status):
+        self._apply_checked(st)
+        if getattr(self, "_again", False) and not self._busy:
+            self._again = False
+            self.refresh()
+
+    def _apply_checked(self, st: Status):
         self._busy = False
         prev = self.status
         addr = self.wifi_address
@@ -456,7 +467,12 @@ class PhoneScreen(QObject):
         if not self._watching or not shutil.which("adb"):
             return
         p = QProcess(self)
-        p.readyReadStandardOutput.connect(lambda: (p.readAllStandardOutput(), self.refresh()))
+        def on_change():
+            p.readAllStandardOutput()
+            logger.info("Phone screen: adb devices changed; checking")
+            self.refresh()
+
+        p.readyReadStandardOutput.connect(on_change)
         p.finished.connect(lambda *_: self._watching and QTimer.singleShot(
             self.RESTART_MS, self._start_devices_watch))
         self._devices_proc = p
@@ -472,12 +488,16 @@ class PhoneScreen(QObject):
         if old is not None and old.state() != QProcess.ProcessState.NotRunning:
             old.kill()
         if not serial or not self._watching:
+            if old is not None:
+                logger.info("Phone screen: phone out of adb's reach; charging unknown")
             self.charging.emit(None)
             return
+        logger.info("Phone screen: listening for battery events")
         p = QProcess(self)
 
         def on_line():
             p.readAllStandardOutput()
+            logger.info("Phone screen: battery event; reading charging")
             self.read_charging()
 
         def on_end(*_):

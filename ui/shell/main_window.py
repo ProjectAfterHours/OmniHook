@@ -635,6 +635,8 @@ class ShellWindow(QWidget):
 
     def _on_charging(self, value):
         if self.state.phone.charging != value and (self.state.connected or value is None):
+            logger.info("Phone: %s", {True: "charging", False: "not charging",
+                                      None: "charging unknown"}[value])
             self.state.update("phone", charging=value)
 
     def in_call(self) -> bool:

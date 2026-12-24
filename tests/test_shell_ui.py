@@ -2137,3 +2137,22 @@ def test_battery_events_are_the_only_log_read():
     from core.services import phone_screen as ps
     ev = ps.PhoneScreen.BATTERY_EVENTS
     assert ev[:3] == ["logcat", "-b", "events"] and ev[-2:] == ["battery_status:I", "*:S"]
+
+
+def test_phone_screen_checks_again_after_a_change_mid_check(qapp, monkeypatch):
+    """adb reports a phone twice as it connects; the second must not be lost."""
+    import threading
+    from core.services import phone_screen as ps
+    runs = []
+    s = ps.PhoneScreen(checker=lambda **k: ps.Status(state=ps.READY, serial="S1"))
+    monkeypatch.setattr(threading, "Thread",
+                        lambda target, **k: type("T", (), {"start": lambda self: runs.append(target)})())
+    s.refresh()
+    s.refresh()                                            # mid-check: remembered
+    assert len(runs) == 1
+    runs.pop()()                                           # the first check finishes
+    qapp.processEvents()
+    assert len(runs) == 1                                  # …and the second one runs
+    runs.pop()()
+    qapp.processEvents()
+    assert runs == [] and s.status.state == ps.READY
