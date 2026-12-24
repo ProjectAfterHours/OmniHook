@@ -2156,3 +2156,25 @@ def test_phone_screen_checks_again_after_a_change_mid_check(qapp, monkeypatch):
     runs.pop()()
     qapp.processEvents()
     assert runs == [] and s.status.state == ps.READY
+
+
+def test_unplugging_clears_charging_even_if_listener_ended_first(qapp, monkeypatch):
+    """The battery listener ends as the cable comes out, before the check says
+    the phone is gone: the bolt must still clear."""
+    from PyQt6.QtCore import QProcess
+    from core.services import phone_screen as ps
+    procs, seen = [], []
+    monkeypatch.setattr(QProcess, "start", lambda self, prog, args: procs.append(self))
+    s = ps.PhoneScreen(checker=lambda **k: ps.Status())
+    monkeypatch.setattr(s, "read_charging", lambda: s.charging.emit(True))
+    monkeypatch.setattr(s, "_start_devices_watch", lambda: None)
+    monkeypatch.setattr(s, "refresh", lambda *a, **k: None)
+    s.charging.connect(seen.append)
+    s.status = ps.Status(state=ps.READY, serial="S1")
+    s.watch_charging()
+    assert seen == [True]
+    procs[-1].finished.emit(0, QProcess.ExitStatus.NormalExit)   # cable out: listener ends
+    s.status = ps.Status(state=ps.NO_TOOLS)                      # then the check: no phone
+    s.changed.emit()
+    assert seen[-1] is None
+    s.stop_watching()

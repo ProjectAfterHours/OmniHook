@@ -483,6 +483,10 @@ class PhoneScreen(QObject):
         from PyQt6.QtCore import QTimer
         serial = self.status.serial if self.reachable else ""
         if serial == self._battery_serial:
+            if not serial:
+                # No phone in reach (also after the listener ended by itself
+                # as the cable came out): charging is unknown, so no bolt.
+                self.charging.emit(None)
             return
         old, self._battery_proc, self._battery_serial = self._battery_proc, None, serial
         if old is not None and old.state() != QProcess.ProcessState.NotRunning:
@@ -501,9 +505,13 @@ class PhoneScreen(QObject):
             self.read_charging()
 
         def on_end(*_):
-            if self._battery_proc is p:              # dropped by itself: try again
+            if self._battery_proc is p:
+                # Ended by itself: usually the phone left adb (unplugged).
+                # Check now; if it's still there, listen again shortly.
+                logger.info("Phone screen: battery listener ended; checking the phone")
                 self._battery_proc, self._battery_serial = None, ""
                 if self._watching:
+                    self.refresh()
                     QTimer.singleShot(self.RESTART_MS, self._follow_battery)
 
         p.readyReadStandardOutput.connect(on_line)
