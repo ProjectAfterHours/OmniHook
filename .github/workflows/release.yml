@@ -94,7 +94,7 @@ jobs:
         run: |
           mkdir -p debs
           for tag in $(gh release list --limit 200 --json tagName --jq '.[].tagName'); do
-            gh release download "$tag" --pattern '*.deb' --dir debs --skip-existing || true
+            gh release download "$tag" --pattern 'omnihook_*.deb' --dir debs --skip-existing || true
           done
           ls -l debs
 
