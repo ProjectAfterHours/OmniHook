@@ -1992,3 +1992,69 @@ def test_restart_never_during_a_call(shell, qapp, monkeypatch):
     assert w.restart_app() is False and started == [] and quits == []
     monkeypatch.setattr(w, "in_call", lambda: False)
     assert w.restart_app() is True and len(started) == 1 and quits == [1]
+
+
+def test_voicemail_number_cleaned():
+    from core.services import voicemail
+    assert voicemail.clean("(216) 555-0123") == "2165550123"
+    assert voicemail.clean("*86") == "*86" and voicemail.clean("+1 216-555-0123") == "+12165550123"
+    assert voicemail.clean("call me; rm") == ""
+
+
+def test_call_voicemail_only_when_connected(shell, qapp, monkeypatch):
+    from core.services import voicemail
+    w, st, _, rec = shell
+    d = w.pages["dialer"]
+    w.navigate("dialer")
+    qapp.processEvents()
+    assert d.vm_call.isHidden()                            # not connected: hidden
+    connect(st)
+    qapp.processEvents()
+    assert not d.vm_call.isHidden()
+    monkeypatch.setattr(voicemail, "number", lambda: "")
+    d.vm_call.click()
+    assert rec["dial_requested"] == [] and w._page == "settings"   # set it first
+    monkeypatch.setattr(voicemail, "number", lambda: "2165550123")
+    d.vm_call.click()
+    assert rec["dial_requested"] == [("2165550123",)]
+
+
+def test_voicemail_on_phone_only_when_reachable(shell, qapp, monkeypatch):
+    w, st, *_ = shell
+    d = w.pages["dialer"]
+    screen = w.pages["phone_screen"].screen
+    opened = []
+    monkeypatch.setattr(type(screen), "reachable", property(lambda s: s._test_reachable))
+    screen._test_reachable = False
+    monkeypatch.setattr(screen, "show_phone_app", lambda: opened.append(1) or True)
+    d.update_voicemail()
+    assert d.vm_open.isHidden()
+    screen._test_reachable = True
+    screen.changed.emit()
+    assert not d.vm_open.isHidden()
+    d.vm_open.click()
+    assert opened == [1]
+
+
+def test_settings_saves_voicemail_number(shell, qapp):
+    from core.services import voicemail
+    w, *_ = shell
+    s = w.pages["settings"]
+    s._vm.setText("(216) 555-0123")
+    s._vm.editingFinished.emit()
+    assert s._vm.text() == "2165550123" and voicemail.number() == "2165550123"
+
+
+def test_phone_app_opened_on_call_history(monkeypatch):
+    from PyQt6.QtCore import QProcess
+    from core.services import phone_screen as ps
+    started = []
+    monkeypatch.setattr(QProcess, "startDetached", lambda prog, args: started.append([prog, *args]) or True)
+    screen = ps.PhoneScreen(checker=lambda **k: ps.Status(state=ps.READY, serial="S1"))
+    monkeypatch.setattr(screen, "open", lambda: None)
+    screen.status = ps.Status(state=ps.READY, serial="S1")
+    assert screen.show_phone_app()
+    assert started == [["adb", "-s", "S1", "shell", "am", "start", "-a", "android.intent.action.VIEW",
+                        "-t", "vnd.android.cursor.dir/calls"]]
+    screen.status = ps.Status(state=ps.NO_TOOLS)
+    assert not screen.show_phone_app()

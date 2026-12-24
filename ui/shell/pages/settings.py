@@ -5,7 +5,8 @@ import logging
 
 from PyQt6.QtCore import QProcess, Qt, QTimer
 from PyQt6.QtWidgets import (
-    QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QProgressBar, QPushButton, QScrollArea,
+    QButtonGroup, QCheckBox, QComboBox, QHBoxLayout, QLineEdit, QProgressBar, QPushButton,
+    QScrollArea,
     QSlider, QVBoxLayout, QWidget,
 )
 
@@ -155,6 +156,16 @@ class SettingsPage(QWidget):
         self._region.activated.connect(self._on_region)
         c.body.addWidget(form_row("Country or region", self._region,
                                   "Used to understand numbers typed without a + country code"))
+        c.body.addWidget(hline())
+        from core.services import voicemail
+        self._vm = QLineEdit(voicemail.number())
+        self._vm.setPlaceholderText("Your own number, or *86")
+        self._vm.setAccessibleName("Voicemail number")
+        self._vm.setMinimumWidth(200)
+        self._vm.editingFinished.connect(
+            lambda: self._vm.setText(voicemail.set_number(self._vm.text())))
+        c.body.addWidget(form_row("Voicemail number", self._vm,
+                                  "What Call voicemail on the Dialer dials. " + voicemail.HINT))
         c.body.addWidget(hline())
         self._mute_notif = Switch()
         self._mute_notif.setAccessibleName("Silence incoming calls")

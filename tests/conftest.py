@@ -39,6 +39,8 @@ def _no_update_check(monkeypatch):
     monkeypatch.setattr(update_check, "fetch_latest", offline)
     monkeypatch.setattr(mw.ShellWindow, "ASK_AFTER_GOING_BACK", False)
     monkeypatch.setattr(mw.ShellWindow, "WATCH_INSTALLED", False)
+    from ui.shell.pages import dialer
+    monkeypatch.setattr(dialer.DialerPage, "REFRESH_SCREEN", False)   # no adb in tests
     monkeypatch.setattr(update_check, "installed_version", lambda: "")
     monkeypatch.setattr(update_check, "SKIP_FILE", "/nonexistent/omnihook-skip")   # not this computer's
 

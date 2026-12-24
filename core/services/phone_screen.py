@@ -383,6 +383,25 @@ class PhoneScreen(QObject):
         if self.proc is not None:
             self._tail = (self._tail + bytes(self.proc.readAll()).decode("utf-8", "replace"))[-2000:]
 
+    def show_phone_app(self) -> bool:
+        """The phone's own Phone app, on its call history (Voicemail is the
+        tab beside it), in the Phone screen window. Any phone brand: it asks
+        Android for "the call history", not a particular app."""
+        if self.status.state not in (READY, OPEN) or not self.status.serial:
+            return False
+        if not self.is_open:
+            self.open()
+        QProcess.startDetached("adb", ["-s", self.status.serial, "shell", "am", "start",
+                                       "-a", "android.intent.action.VIEW",
+                                       "-t", "vnd.android.cursor.dir/calls"])
+        logger.info("Phone screen: opened the Phone app for voicemail")
+        return True
+
+    @property
+    def reachable(self) -> bool:
+        """adb can talk to the phone (USB or Wi-Fi)."""
+        return self.status.state in (READY, OPEN)
+
     def close(self):
         if self.is_open:
             self._closing = True

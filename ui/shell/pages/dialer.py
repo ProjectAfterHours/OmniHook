@@ -6,7 +6,9 @@ the number entry. All pieces are shared with the compact window.
 from __future__ import annotations
 
 from PyQt6.QtCore import Qt, QTimer
-from PyQt6.QtWidgets import QHBoxLayout, QVBoxLayout, QWidget
+from PyQt6.QtWidgets import QHBoxLayout, QPushButton, QVBoxLayout, QWidget
+
+from core.state import Connection
 
 from ui.shell.components.controls import AudioSelector, CallButton, ContactSuggestions
 from ui.shell.components.number_entry import (  # noqa: F401  (re-exported for callers/tests)
@@ -103,6 +105,8 @@ class DialController:
 
 
 class DialerPage(QWidget):
+    REFRESH_SCREEN = True
+
     def _go_compact(self, on: bool):
         if on:
             self.compact_switch.set_checked_quietly(False)   # off again for next time
@@ -143,6 +147,28 @@ class DialerPage(QWidget):
         self.status = label("", "caption")
         self.status.setAlignment(Qt.AlignmentFlag.AlignCenter)
         col.addWidget(self.status)
+        # Voicemail: call the mailbox over Bluetooth, or see the phone's list
+        self.vm_row = QWidget()
+        vr = QHBoxLayout(self.vm_row)
+        vr.setContentsMargins(0, 0, 0, 0)
+        vr.setSpacing(8)
+        vr.addStretch(1)
+        self.vm_call = QPushButton("Call voicemail")
+        self.vm_call.setProperty("kind", "chip")
+        self.vm_call.setToolTip("Calls your voicemail (the number in Settings › Calling)")
+        self.vm_call.clicked.connect(self.call_voicemail)
+        self.vm_open = QPushButton("Voicemail on phone")
+        self.vm_open.setProperty("kind", "chip")
+        self.vm_open.setToolTip("Opens the Phone app in Phone screen: tap Voicemail to see "
+                                "the list and transcripts")
+        self.vm_open.clicked.connect(self.open_voicemail)
+        for b in (self.vm_call, self.vm_open):
+            b.setCursor(Qt.CursorShape.PointingHandCursor)
+            vr.addWidget(b)
+        vr.addStretch(1)
+        col.addWidget(self.vm_row)
+        ctx.state.changed.connect(lambda name: name == "connection" and self.update_voicemail())
+        self._screen_hooked = False
         self.audio = AudioSelector(ctx)
         col.addWidget(self.audio)
         col.addStretch(2)
@@ -156,6 +182,7 @@ class DialerPage(QWidget):
                                          self.suggestions, self.status)
         self.entry.changed.connect(lambda _: self._apply_layout())
         self._apply_layout()
+        self.update_voicemail()
 
     # Compatibility for callers (window shortcuts, recents "edit before call")
     @property
@@ -170,6 +197,43 @@ class DialerPage(QWidget):
 
     def call(self):
         self.controller.call()
+
+    # Voicemail
+    def _screen(self):
+        """The Phone screen service (it lives on the Phone screen page)."""
+        win = self.window()
+        page = getattr(win, "pages", {}).get("phone_screen") if win is not self else None
+        screen = getattr(page, "screen", None)
+        if screen is not None and not self._screen_hooked:
+            screen.changed.connect(self.update_voicemail)
+            self._screen_hooked = True
+        return screen
+
+    def update_voicemail(self):
+        """Each button only while its way to the phone is there."""
+        self.vm_call.setVisible(self.ctx.state.connection == Connection.CONNECTED)
+        screen = self._screen()
+        self.vm_open.setVisible(bool(screen is not None and screen.reachable))
+        self.vm_row.setVisible(not self.vm_call.isHidden() or not self.vm_open.isHidden())
+
+    def call_voicemail(self):
+        from core.services import voicemail
+        n = voicemail.number()
+        if not n:
+            from ui.shell.components.toast import show_toast
+            show_toast(self, "Set your voicemail number first, in Settings › Calling.\n"
+                             + voicemail.HINT + ".")
+            win = self.window()
+            if hasattr(win, "navigate"):
+                win.navigate("settings")
+            return
+        self.ctx.dial(n)
+
+    def open_voicemail(self):
+        screen = self._screen()
+        if screen is None or not screen.show_phone_app():
+            from ui.shell.components.toast import show_toast
+            show_toast(self, "Phone screen can't reach the phone. Open Phone screen to set it up.")
 
     # Layout
     def _apply_layout(self):
@@ -209,6 +273,10 @@ class DialerPage(QWidget):
         self._apply_layout()
 
     def showEvent(self, e):
+        screen = self._screen()
+        if screen is not None and self.REFRESH_SCREEN:
+            screen.refresh()                 # in the background: is the phone reachable by adb?
+        self.update_voicemail()
         super().showEvent(e)
         self._apply_layout()
         QTimer.singleShot(0, self.entry.focus)
