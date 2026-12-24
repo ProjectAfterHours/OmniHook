@@ -545,8 +545,12 @@ class ShellWindow(QWidget):
             elif key == "default":
                 self.present_call(force=True)
         elif nid and nid == self._update_nid:
-            self.show_and_raise()
-            self.navigate("settings")
+            rel = self.updates.newer
+            from core.services.update_check import open_software_updater
+            # Installed through apt: Ubuntu's Software Updater takes it from here
+            if not (rel is not None and rel.apt and open_software_updater()):
+                self.show_and_raise()
+                self.navigate("settings")
         elif nid and nid == self._setup_nid:
             self.show_and_raise()
             self.navigate("setup")
@@ -561,9 +565,13 @@ class ShellWindow(QWidget):
         """Once per new version; it waits in Settings › About."""
         from core.services.update_check import current
         if self.notifier.available:
+            if rel.apt:
+                body, button = (f"You have {current()}. Install it from Software Updater.",
+                                "Open Software Updater")
+            else:
+                body, button = f"You have {current()}. Open Settings to get it.", "Open Settings"
             self._update_nid = self.notifier.notify(
-                f"OmniHook {rel.version} is available",
-                f"You have {current()}. Open Settings to get it.", actions=[("default", "Open Settings")])
+                f"OmniHook {rel.version} is available", body, actions=[("default", button)])
 
     def show_and_raise(self):
         self.bring_forward(self)

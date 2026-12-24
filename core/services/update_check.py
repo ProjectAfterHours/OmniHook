@@ -32,11 +32,34 @@ TIMEOUT_S = 10
 DAY_S = 24 * 3600
 
 
+APT_SOURCE = "/etc/apt/sources.list.d/omnihook.sources"   # installed by the .deb
+APT_PACKAGES = "https://projectafterhours.github.io/OmniHook/apt/Packages"
+
+
 @dataclass(frozen=True)
 class Release:
     version: str        # "2.1.0"
     url: str            # its release page
     deb_url: str        # the .deb, or "" if it has none
+    apt: bool = False   # in OmniHook's apt repository: Software Updater installs it
+
+
+def apt_source_installed() -> bool:
+    return os.path.exists(APT_SOURCE)
+
+
+def from_packages(text: str) -> Optional[Release]:
+    """The newest omnihook in an apt Packages list."""
+    best = None
+    for block in text.split("\n\n"):
+        fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if fields.get("Package") == "omnihook" and parse(fields.get("Version", "")):
+            if best is None or parse(fields["Version"]) > parse(best):
+                best = fields["Version"]
+    if best is None:
+        return None
+    return Release(best, f"{RELEASES}/tag/v{best}",
+                   f"{RELEASES}/download/v{best}/omnihook_{best}_amd64.deb", apt=True)
 
 
 def current() -> str:
@@ -75,6 +98,16 @@ def from_page_url(url: str) -> Optional[Release]:
 
 def fetch_latest() -> Optional[Release]:
     headers = {"User-Agent": f"OmniHook/{__version__}"}
+    if apt_source_installed():
+        # What Software Updater will see: the signed apt repository's list
+        try:
+            req = urllib.request.Request(APT_PACKAGES, headers=headers)
+            with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
+                rel = from_packages(r.read().decode("utf-8", "replace"))
+            if rel is not None:
+                return rel
+        except Exception as e:
+            logger.info("Update check: apt repository unavailable (%s); asking GitHub", e)
     try:
         req = urllib.request.Request(API, headers={**headers, "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
@@ -87,6 +120,18 @@ def fetch_latest() -> Optional[Release]:
     req = urllib.request.Request(f"{RELEASES}/latest", headers=headers, method="HEAD")
     with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
         return from_page_url(r.geturl())
+
+
+def open_software_updater() -> bool:
+    """Ubuntu's Software Updater: it checks its sources (OmniHook's included)
+    and installs the update. False if it isn't there."""
+    import shutil
+    import subprocess
+    if not shutil.which("update-manager"):
+        return False
+    subprocess.Popen(["update-manager"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                     start_new_session=True)
+    return True
 
 
 def auto_enabled() -> bool:

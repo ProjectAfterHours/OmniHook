@@ -1,0 +1,36 @@
+# OmniHook's apt repository
+
+After someone installs OmniHook once from a release's `.deb`, new versions
+arrive in Ubuntu's **Software Updater**, signed with ProjectAfterHours' key.
+
+- `omnihook.sources` → `/etc/apt/sources.list.d/`: where apt looks
+  (`https://projectafterhours.github.io/OmniHook/apt/`).
+- `omnihook-archive-keyring.gpg` → `/usr/share/keyrings/`: the public key apt
+  checks signatures against. The package includes both only once this file
+  exists.
+- `../apt-repo.sh` builds and signs the repository; the release workflow's
+  `apt` job runs it on every release and publishes it with GitHub Pages.
+
+## Setting up the key (once)
+
+1. Make the key (choose no passphrase: the release build signs unattended;
+   the secret is protected by GitHub instead):
+
+       gpg --batch --passphrase '' --quick-gen-key "ProjectAfterHours OmniHook packages" ed25519 sign never
+
+2. Commit the public half here:
+
+       gpg --export "ProjectAfterHours OmniHook packages" > packaging/apt/omnihook-archive-keyring.gpg
+
+3. Give the private half to GitHub as the `APT_SIGNING_KEY` secret (it never
+   appears on screen or on disk):
+
+       gpg --armor --export-secret-keys "ProjectAfterHours OmniHook packages" | gh secret set APT_SIGNING_KEY -R ProjectAfterHours/OmniHook
+
+4. Keep an offline backup of the private key (for example in a password
+   manager). Losing it means everyone has to trust a new key.
+
+5. On GitHub: Settings › Pages › Build and deployment › Source: **GitHub Actions**.
+
+The next tagged release then publishes the repository. Until the secret is
+set, the `apt` job only leaves a note and the release is unaffected.

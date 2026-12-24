@@ -68,6 +68,7 @@ def test_falls_back_to_release_page_when_rate_limited(monkeypatch):
     from core.services import update_check as real
     import importlib
     real = importlib.reload(real)                           # the real fetch, not the test stub
+    monkeypatch.setattr(real, "apt_source_installed", lambda: False)
     asked = []
 
     class Resp:
@@ -121,3 +122,80 @@ def test_checks_every_start_unless_switched_off():
     u.check_on_start()
     assert calls == [1, 1]
     assert app is not None
+
+
+PACKAGES = """Package: omnihook
+Version: 2.0.9
+Filename: ./omnihook_2.0.9_amd64.deb
+
+Package: omnihook
+Version: 2.0.11
+Filename: ./omnihook_2.0.11_amd64.deb
+
+Package: omnihook
+Version: 2.0.10
+Filename: ./omnihook_2.0.10_amd64.deb
+"""
+
+
+def test_newest_version_read_from_apt_list():
+    r = uc.from_packages(PACKAGES)
+    assert r.version == "2.0.11" and r.apt
+    assert r.url.endswith("/tag/v2.0.11")
+    assert uc.from_packages("") is None
+    assert uc.from_packages("Package: other\nVersion: 9.9.9\n") is None
+
+
+def test_apt_install_checks_the_apt_repository(monkeypatch):
+    """Only says "available" once Software Updater can see it."""
+    import importlib
+    import urllib.request
+    from core.services import update_check as real
+    real = importlib.reload(real)
+    monkeypatch.setattr(real, "apt_source_installed", lambda: True)
+    asked = []
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return PACKAGES.encode()
+
+    def urlopen(req, timeout=0):
+        asked.append(req.full_url)
+        return Resp()
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    rel = real.fetch_latest()
+    assert rel.version == "2.0.11" and rel.apt
+    assert asked == [real.APT_PACKAGES]                     # not GitHub's releases
+
+
+def test_apt_repository_down_falls_back_to_github(monkeypatch):
+    import importlib
+    import urllib.request
+    from core.services import update_check as real
+    real = importlib.reload(real)
+    monkeypatch.setattr(real, "apt_source_installed", lambda: True)
+
+    class Resp:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return b'{"tag_name": "v2.1.0", "html_url": "h", "assets": []}'
+
+    def urlopen(req, timeout=0):
+        if req.full_url == real.APT_PACKAGES:
+            raise OSError("offline")
+        return Resp()
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    rel = real.fetch_latest()
+    assert rel.version == "2.1.0" and not rel.apt
+
+
+def test_software_updater_opened(monkeypatch):
+    import shutil
+    import subprocess
+    started = []
+    monkeypatch.setattr(shutil, "which", lambda n: "/usr/bin/" + n)
+    monkeypatch.setattr(subprocess, "Popen", lambda cmd, **k: started.append(cmd))
+    assert uc.open_software_updater() and started == [["update-manager"]]
+    monkeypatch.setattr(shutil, "which", lambda n: None)
+    assert not uc.open_software_updater()

@@ -7,6 +7,9 @@
 #                              the official PyPI wheel, checked against its
 #                              published SHA-256, unpacked
 #   /usr/bin/omnihook          a short Python launcher script
+#   /etc/apt/sources.list.d/omnihook.sources, /usr/share/keyrings/
+#                              omnihook-archive-keyring.gpg: updates through
+#                              apt (when the key exists; packaging/apt/)
 #   /etc/apparmor.d/omnihook   AppArmor profile: lets the Messages page's web
 #                              engine sandbox pages (packaging/apparmor/)
 #   /usr/share/applications/   the app grid entry
@@ -87,6 +90,18 @@ chmod 0755 "$D/usr/bin/$PKG"
 
 # AppArmor profile (an /etc file: dpkg keeps local edits on upgrade).
 install -Dm0644 "$ROOT/packaging/apparmor/$PKG" "$D/etc/apparmor.d/$PKG"
+
+# Updates through apt (Software Updater): the source and the public key it
+# must be signed with. Only once the key exists (packaging/apt/README.md).
+# Plain files, not conffiles: removing OmniHook removes them too.
+KEYRING="$ROOT/packaging/apt/omnihook-archive-keyring.gpg"
+if [ -f "$KEYRING" ]; then
+    install -Dm0644 "$KEYRING" "$D/usr/share/keyrings/omnihook-archive-keyring.gpg"
+    install -Dm0644 "$ROOT/packaging/apt/omnihook.sources" "$D/etc/apt/sources.list.d/omnihook.sources"
+    echo "  with the apt source for updates"
+else
+    echo "  without an apt source (no packaging/apt/omnihook-archive-keyring.gpg yet)"
+fi
 
 # 4. App grid entry and icons.
 mkdir -p "$D/usr/share/applications"

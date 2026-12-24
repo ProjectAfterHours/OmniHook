@@ -50,3 +50,70 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.sha256 \
             --title "OmniHook ${GITHUB_REF_NAME#v}" \
             --notes "Built by GitHub Actions from ${GITHUB_SHA::7}. Check the download: \`sha256sum -c *.sha256\` and \`gh attestation verify omnihook_*.deb --repo ${GITHUB_REPOSITORY}\`."
+
+  # The signed apt repository on GitHub Pages, so OmniHook updates arrive in
+  # Software Updater (packaging/apt-repo.sh). Skipped, with a note, until the
+  # signing key is set up: the APT_SIGNING_KEY secret (armored private key)
+  # and Settings › Pages › Source: GitHub Actions.
+  apt:
+    needs: deb
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Signing key set up?
+        id: key
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "::notice::No APT_SIGNING_KEY secret: the apt repository isn't updated."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          FPR="$(gpg --list-secret-keys --with-colons | awk -F: '/^fpr/ {print $10; exit}')"
+          # The key the package tells apt to trust must be the one signing.
+          gpg --batch --export "$FPR" > /tmp/signing.gpg
+          cmp /tmp/signing.gpg packaging/apt/omnihook-archive-keyring.gpg \
+            || { echo "::error::packaging/apt/omnihook-archive-keyring.gpg isn't this key"; exit 1; }
+          echo "fpr=$FPR" >> "$GITHUB_OUTPUT"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Every release's .deb
+        if: steps.key.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p debs
+          for tag in $(gh release list --limit 200 --json tagName --jq '.[].tagName'); do
+            gh release download "$tag" --pattern '*.deb' --dir debs --skip-existing || true
+          done
+          ls -l debs
+
+      - name: Build and sign the repository
+        if: steps.key.outputs.ready == 'true'
+        run: |
+          packaging/apt-repo.sh debs site/apt "${{ steps.key.outputs.fpr }}"
+          cat > site/index.html <<'HTML'
+          <!doctype html><meta charset="utf-8"><title>OmniHook packages</title>
+          <p>OmniHook's apt repository. Install OmniHook once from
+          <a href="https://github.com/ProjectAfterHours/OmniHook/releases/latest">its latest release</a>;
+          updates then arrive in Ubuntu's Software Updater.</p>
+          HTML
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.key.outputs.ready == 'true'
+        with:
+          path: site
+
+      - id: deploy
+        if: steps.key.outputs.ready == 'true'
+        uses: actions/deploy-pages@v4

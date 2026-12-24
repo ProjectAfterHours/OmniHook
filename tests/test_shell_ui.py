@@ -1760,6 +1760,20 @@ def test_settings_shows_an_available_update(shell, qapp):
     assert s._upd_get.isHidden() and "latest" in s._upd_note.text()
     from ui.shell.widgets import palette
     assert palette().success in s._upd_note.styleSheet()    # green when up to date
+
+
+def test_settings_apt_update_opens_software_updater(shell, qapp, monkeypatch):
+    from core.services import update_check as uc
+    w, *_ = shell
+    s = w.pages["settings"]
+    opened = []
+    monkeypatch.setattr(uc, "open_software_updater", lambda: opened.append(1) or True)
+    w.updates._fetch = lambda: uc.Release("99.0.0", "https://example.invalid/r", "", apt=True)
+    s._upd_check.click()
+    assert s._upd_get.text() == "Open Software Updater" and "Software Updater" in s._upd_note.text()
+    s._upd_get.click()
+    assert opened == [1]
+
     assert any("99.0.0" in n[0] for n in w.notifier.sent)    # announced once
 
 

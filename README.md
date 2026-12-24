@@ -240,6 +240,14 @@ when you no longer want it.
 
 ---
 
+## Updates
+
+Install OmniHook once from the latest release's `.deb`. After that, new
+versions show up in Ubuntu's **Software Updater** with your other updates,
+signed by ProjectAfterHours so apt rejects anything else. OmniHook also tells
+you when one is out, and its button opens Software Updater. (How it works:
+[packaging/apt/README.md](packaging/apt/README.md).)
+
 ## Volume of other apps
 
 OmniHook sets the speaker to your call volume during a call and puts it back

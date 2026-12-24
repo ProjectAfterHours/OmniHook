@@ -507,8 +507,12 @@ class SettingsPage(QWidget):
         from PyQt6.QtGui import QDesktopServices
         u = self.ctx.updates
         rel = u.newer if u is not None else None
-        if rel is not None:
-            QDesktopServices.openUrl(QUrl(rel.url))
+        if rel is None:
+            return
+        from core.services.update_check import open_software_updater
+        if rel.apt and open_software_updater():
+            return
+        QDesktopServices.openUrl(QUrl(rel.url))
 
     def _set_upd_note(self, text: str, good: bool = False):
         if self._upd_note is not None:
@@ -523,11 +527,16 @@ class SettingsPage(QWidget):
         new = u.newer if u is not None else None
         self._upd_get.setVisible(new is not None)
         if new is not None:
-            self._upd_get.setText(f"Get OmniHook {new.version}")
             from core.services.update_check import current
-            self._set_upd_note(f"OmniHook {new.version} is available; you have {current()}. "
-                               "Get it opens its release page: download the .deb and open it "
-                               "to install.")
+            if new.apt:
+                self._upd_get.setText("Open Software Updater")
+                self._set_upd_note(f"OmniHook {new.version} is available; you have {current()}. "
+                                   "Software Updater installs it, with your other updates.")
+            else:
+                self._upd_get.setText(f"Get OmniHook {new.version}")
+                self._set_upd_note(f"OmniHook {new.version} is available; you have {current()}. "
+                                   "Get it opens its release page: download the .deb and open it "
+                                   "to install.")
         elif u is not None and u.error:
             self._set_upd_note("Couldn't reach GitHub. Check your internet connection and try again.")
         elif u is not None and u.checked_at:

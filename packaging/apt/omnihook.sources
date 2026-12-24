@@ -1,0 +1,7 @@
+# OmniHook updates, from ProjectAfterHours (installed by the omnihook package).
+# New versions appear in Software Updater; apt accepts them only if they're
+# signed with the key below. Removing OmniHook removes this file too.
+Types: deb
+URIs: https://projectafterhours.github.io/OmniHook/apt/
+Suites: ./
+Signed-By: /usr/share/keyrings/omnihook-archive-keyring.gpg
