@@ -94,6 +94,10 @@ class AudioManager:
             else:
                 # Call not active yet (e.g. phone opened audio while alerting).
                 # Hold the link; on_call_started will use it.
+                # (Also seen when the phone plays something as call audio with
+                # no call at all, such as voicemail: logged to tell the two apart.)
+                logger.info("Phone opened call audio while no call is active "
+                            "(codec %d); holding it for a call", codec)
                 self._close_pending_locked()
                 self._pending_fd, self._pending_codec = fd, codec
                 self._pending_evt.set()
