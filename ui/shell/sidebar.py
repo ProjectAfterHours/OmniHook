@@ -170,13 +170,15 @@ class DeviceCard(QFrame):
         self.dot.set_role(role)
         self.status.setText(text)
         self.signal.set_level(st.phone.signal if c == Connection.CONNECTED else None)
-        self.battery.set_level(st.phone.battery if c == Connection.CONNECTED else None)
+        self.battery.set_level(st.phone.battery if c == Connection.CONNECTED else None,
+                               st.phone.charging if c == Connection.CONNECTED else None)
         self.btn.setText("Fix set-up" if needs_setup else "Connect")
         self.btn.setVisible((needs_setup or (c == Connection.DISCONNECTED and bool(st.devices)))
                             and not self._compact)
         bits = [f"{name}: {text}"]
         if c == Connection.CONNECTED and st.phone.battery is not None:
-            bits.append(f"Battery about {st.phone.battery_percent}%")
+            bits.append(f"Battery about {st.phone.battery_percent}%"
+                        + (", charging" if st.phone.charging else ""))
         if c == Connection.CONNECTED and st.phone.signal is not None:
             bits.append(f"Signal {st.phone.signal} of 5")
         bits.append("Click for phone details")

@@ -198,6 +198,23 @@ def back_to_usb(addr: str, run: Callable[[list], str] = _run):
         run(["adb", "disconnect", addr])
 
 
+def parse_charging(out: str):
+    """`adb shell dumpsys battery` → True (on a charger: AC, USB or wireless,
+    charging or already full), False (on battery), None (couldn't tell)."""
+    powered = [line.split(":", 1)[1].strip() == "true" for line in out.splitlines()
+               if line.strip().split(":", 1)[0] in ("AC powered", "USB powered", "Wireless powered",
+                                                    "Dock powered")]
+    return any(powered) if powered else None
+
+
+def read_charging(serial: str, run: Callable[[list], str] = _run):
+    try:
+        return parse_charging(run(["adb", "-s", serial, "shell", "dumpsys", "battery"]))
+    except Exception as e:
+        logger.debug("Phone screen: battery not read (%s)", e)
+        return None
+
+
 def command(st: Status) -> list:
     title = st.model or "Phone screen"
     return ["scrcpy", "--serial", st.serial, "--no-audio", "--stay-awake",
@@ -210,6 +227,7 @@ class PhoneScreen(QObject):
     _checked = pyqtSignal(object)
 
     _switched = pyqtSignal(str, str)        # address, error
+    charging = pyqtSignal(object)           # True / False / None (unknown)
 
     RETRY_WIFI_S = 20                       # how often to try the remembered address
     SWITCH_GRACE_S = 10                     # the phone drops off USB for a moment as it switches
@@ -400,6 +418,16 @@ class PhoneScreen(QObject):
         QProcess.startDetached("adb", ["-s", self.status.serial, "shell", self.OPEN_PHONE_APP])
         logger.info("Phone screen: opened the Phone app for voicemail")
         return True
+
+    def read_charging(self) -> None:
+        """In the background; the answer comes as the charging signal. Unknown
+        (None) when adb can't reach the phone: Bluetooth doesn't say."""
+        if not self.reachable or not self.status.serial:
+            self.charging.emit(None)
+            return
+        serial = self.status.serial
+        threading.Thread(target=lambda: self.charging.emit(read_charging(serial)),
+                         name="phone-battery", daemon=True).start()
 
     @property
     def reachable(self) -> bool:

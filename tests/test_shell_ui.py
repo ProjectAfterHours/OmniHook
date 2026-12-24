@@ -2058,3 +2058,41 @@ def test_phone_app_opened_on_call_history(monkeypatch):
     assert "telecom get-default-dialer" in ps.PhoneScreen.OPEN_PHONE_APP   # the default Phone app
     screen.status = ps.Status(state=ps.NO_TOOLS)
     assert not screen.show_phone_app()
+
+
+def test_charging_read_from_dumpsys():
+    from core.services import phone_screen as ps
+    base = "Current Battery Service state:\n  AC powered: {}\n  USB powered: {}\n  Wireless powered: false\n  status: 2\n  level: 55\n"
+    assert ps.parse_charging(base.format("true", "false")) is True
+    assert ps.parse_charging(base.format("false", "true")) is True
+    assert ps.parse_charging(base.format("false", "false")) is False
+    assert ps.parse_charging("error: device offline") is None
+
+
+def test_battery_bolt_only_while_charging(qapp):
+    from ui.shell.widgets import BatteryGlyph
+    g = BatteryGlyph()
+    g.set_level(3, True)
+    assert g.width() == 24 + g.BOLT_W and "charging" in g.toolTip()
+    g.set_level(3, None)
+    assert g.width() == 24 and "charging" not in g.toolTip()
+    g.set_level(None, True)
+    assert g.isHidden()
+
+
+def test_charging_shown_from_adb_and_cleared_when_unreachable(shell, qapp, monkeypatch):
+    w, st, *_ = shell
+    connect(st)
+    screen = w.pages["phone_screen"].screen
+    screen.charging.connect(w._on_charging)
+    monkeypatch.setattr(type(screen), "reachable", property(lambda s: s._test_reachable))
+    screen._test_reachable = True
+    monkeypatch.setattr(screen, "read_charging", lambda: screen.charging.emit(True))
+    st.update("phone", battery=3)
+    w.check_charging()
+    assert st.phone.charging is True
+    from ui.shell.widgets import BatteryGlyph
+    assert "charging" in w.sidebar.findChildren(BatteryGlyph)[0].toolTip()
+    screen._test_reachable = False
+    w.check_charging()
+    assert st.phone.charging is None                      # unknown again, no bolt

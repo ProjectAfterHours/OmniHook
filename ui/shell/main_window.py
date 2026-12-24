@@ -82,7 +82,8 @@ class ShellWindow(QWidget):
     WATCH_AUDIO = True
     CHECK_UPDATES = True
     ASK_AFTER_GOING_BACK = True
-    WATCH_INSTALLED = True                    # asks GitHub at start and daily; tests turn it off
+    WATCH_INSTALLED = True
+    WATCH_CHARGING = True                    # asks GitHub at start and daily; tests turn it off
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
@@ -167,6 +168,10 @@ class ShellWindow(QWidget):
         self._installed_timer.timeout.connect(self.check_installed)
         if self.WATCH_INSTALLED:
             self._installed_timer.start()
+        # Charging: Bluetooth only gives the battery level; adb (Phone
+        # screen's connection, USB or Wi-Fi) says whether it's on a charger.
+        self._charging_timer = QTimer(self, interval=60_000)
+        self._charging_timer.timeout.connect(self.check_charging)
         self.ctx = ShellContext(state=state, contacts=contacts, cfg=cfg,
                                 dial=self._dial, command=self.command,
                                 suggestions=self.suggestions, audio_devices=self.audio_devices,
@@ -219,6 +224,7 @@ class ShellWindow(QWidget):
 
         self._shortcuts()
         state.changed.connect(self._on_state)
+        self.start_charging_watch()
         state.changed.connect(lambda name: name == "calls" and self.WATCH_INSTALLED
                               and self.check_installed())
         incoming.set_host(self)
@@ -593,6 +599,32 @@ class ShellWindow(QWidget):
             body = kind_note(rel.version) + body
             self._update_nid = self.notifier.notify(
                 f"OmniHook {rel.version} is available", body, actions=[("default", button)])
+
+    def _phone_screen(self):
+        page = self.pages.get("phone_screen") if hasattr(self, "pages") else None
+        return getattr(page, "screen", None)
+
+    def start_charging_watch(self):
+        screen = self._phone_screen()
+        if screen is None or not self.WATCH_CHARGING:
+            return
+        screen.charging.connect(self._on_charging)
+        screen.changed.connect(self.check_charging)       # reachable now (or not)
+        self._charging_timer.start()
+        QTimer.singleShot(3_000, self.check_charging)
+
+    def check_charging(self):
+        screen = self._phone_screen()
+        if screen is None:
+            return
+        if self.state.connected and screen.reachable:
+            screen.read_charging()
+        elif self.state.phone.charging is not None:
+            self._on_charging(None)
+
+    def _on_charging(self, value):
+        if self.state.phone.charging != value and (self.state.connected or value is None):
+            self.state.update("phone", charging=value)
 
     def in_call(self) -> bool:
         return bool(getattr(self.ctx.state, "calls", ()))

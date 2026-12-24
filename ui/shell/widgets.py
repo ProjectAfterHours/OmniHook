@@ -211,15 +211,25 @@ class SignalBars(QWidget):
 
 
 class BatteryGlyph(QWidget):
+    """Battery level (from Bluetooth), with a green bolt beside it while the
+    phone is on a charger (known only through adb)."""
+    BOLT_W = 9
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setFixedSize(24, 14)
         self._level: Optional[int] = None
+        self._charging = False
 
-    def set_level(self, level: Optional[int]):
+    def set_level(self, level: Optional[int], charging: Optional[bool] = None):
         self._level = level
+        self._charging = bool(charging) and level is not None
+        self.setFixedSize(24 + (self.BOLT_W if self._charging else 0), 14)
         self.setVisible(level is not None)
-        self.setToolTip("" if level is None else f"Phone battery about {level * 20}%")
+        tip = "" if level is None else f"Phone battery about {level * 20}%"
+        if tip and self._charging:
+            tip += ", charging"
+        self.setToolTip(tip)
         self.update()
 
     def paintEvent(self, _):
@@ -228,6 +238,14 @@ class BatteryGlyph(QWidget):
         pal = palette()
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        if self._charging:
+            from PyQt6.QtCore import QPointF
+            from PyQt6.QtGui import QPolygonF
+            p.setPen(Qt.PenStyle.NoPen)
+            p.setBrush(QColor(pal.success))
+            p.drawPolygon(QPolygonF([QPointF(5.2, 0.8), QPointF(0.6, 7.8), QPointF(3.6, 7.8),
+                                     QPointF(2.6, 13.2), QPointF(7.4, 6.0), QPointF(4.4, 6.0)]))
+            p.translate(self.BOLT_W, 0)
         p.setPen(QPen(QColor(pal.text_muted), 1.2))
         p.setBrush(Qt.BrushStyle.NoBrush)
         p.drawRoundedRect(QRectF(0.6, 2.6, 19, 9), 2.2, 2.2)
@@ -235,7 +253,7 @@ class BatteryGlyph(QWidget):
         p.setPen(Qt.PenStyle.NoPen)
         p.drawRoundedRect(QRectF(20.4, 5.2, 2, 4), 1, 1)
         frac = max(0.0, min(1.0, self._level / 5))
-        col = pal.danger if self._level <= 1 else pal.text
+        col = pal.danger if self._level <= 1 and not self._charging else pal.text
         p.setBrush(QColor(col))
         p.drawRoundedRect(QRectF(2.2, 4.2, 15.8 * frac, 5.8), 1.2, 1.2)
         p.end()
