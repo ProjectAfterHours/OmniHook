@@ -9,6 +9,15 @@ from typing import Iterable
 
 ISSUES = "https://github.com/ProjectAfterHours/OmniHook/issues/new"
 
+
+def issue_url(title: str = "") -> str:
+    """The new-issue page, with a title filled in if given (no personal data:
+    callers pass only version numbers and fixed text)."""
+    if not title:
+        return ISSUES
+    from urllib.parse import quote
+    return f"{ISSUES}?title={quote(title)}"
+
 # also BlueZ's dev_AA_BB_… paths, where "_" joins it to the word before
 _MAC = re.compile(r"(?<![0-9A-Fa-f])[0-9A-Fa-f]{2}(?:[:_-][0-9A-Fa-f]{2}){5}(?![0-9A-Fa-f])")
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")

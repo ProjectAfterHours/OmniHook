@@ -80,7 +80,8 @@ class ShellWindow(QWidget):
     send_extension_requested = pyqtSignal()
     reconnect_requested = pyqtSignal()
     WATCH_AUDIO = True
-    CHECK_UPDATES = True                    # asks GitHub at start and daily; tests turn it off
+    CHECK_UPDATES = True
+    ASK_AFTER_GOING_BACK = True                    # asks GitHub at start and daily; tests turn it off
     ENABLE_INTELLIGENCE = True              # tests turn the pactl watcher off
     START_PAGES = ("recents", "contacts", "favorites", "dialer", "messages", "last")
 
@@ -148,6 +149,10 @@ class ShellWindow(QWidget):
         self.updates = UpdateCheck(self)
         self.updates.available.connect(self._announce_update)
         self._update_nid = 0
+        self._went_back_nid = 0
+        self._went_back_from = ""
+        if self.ASK_AFTER_GOING_BACK:          # even with automatic checks off
+            QTimer.singleShot(6_000, self.ask_after_going_back)
         if self.CHECK_UPDATES:
             QTimer.singleShot(20_000, self.updates.check_on_start)
             self._update_timer = QTimer(self, interval=6 * 3600 * 1000)
@@ -544,6 +549,8 @@ class ShellWindow(QWidget):
                 self.mute_requested.emit(key == "mute")
             elif key == "default":
                 self.present_call(force=True)
+        elif nid and nid == self._went_back_nid:
+            self.report_going_back()
         elif nid and nid == self._update_nid:
             rel = self.updates.newer
             from core.services.update_check import open_software_updater
@@ -563,15 +570,37 @@ class ShellWindow(QWidget):
 
     def _announce_update(self, rel):
         """Once per new version; it waits in Settings › About."""
-        from core.services.update_check import current
+        from core.services.update_check import current, kind_note
         if self.notifier.available:
             if rel.apt:
                 body, button = (f"You have {current()}. Install it from Software Updater.",
                                 "Open Software Updater")
             else:
                 body, button = f"You have {current()}. Open Settings to get it.", "Open Settings"
+            body = kind_note(rel.version) + body
             self._update_nid = self.notifier.notify(
                 f"OmniHook {rel.version} is available", body, actions=[("default", button)])
+
+    def ask_after_going_back(self):
+        """After "Go back", once: what went wrong? A report gets it fixed."""
+        from core.services import update_check as uc
+        v = uc.went_back_from()
+        if not v or not self.notifier.available:
+            return
+        uc.asked_about(v)
+        self._went_back_from = v
+        logger.info("Updates: went back from %s; asking for a report", v)
+        self._went_back_nid = self.notifier.notify(
+            f"You went back from OmniHook {v}",
+            "What went wrong? A problem report helps get it fixed.",
+            actions=[("default", "Report a problem")])
+
+    def report_going_back(self):
+        self.show_and_raise()
+        self.navigate("diagnostics")
+        page = self.pages.get("diagnostics")
+        if page is not None and hasattr(page, "report_problem"):
+            page.report_problem(f"Went back from {self._went_back_from}")
 
     def show_and_raise(self):
         self.bring_forward(self)

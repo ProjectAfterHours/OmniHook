@@ -7,10 +7,10 @@
 # 1. Installs omnihook=<version-to-install> from the apt sources (OmniHook's
 #    is signed: apt checks it as it does an update).
 # 2. Then tells apt never to offer <version-to-skip> again
-#    (/etc/apt/preferences.d/omnihook-skip), so Software Updater doesn't put
-#    the problem release straight back. Only that one version: the next
-#    release is offered as usual, and installing it removes this file
-#    (packaging/debian/postinst).
+#    (/etc/apt/preferences.d/omnihook-skip), keeping versions skipped before,
+#    so Software Updater doesn't put a problem release straight back. Only
+#    those versions: a fix release (2.0.12.1) or the next release is offered
+#    as usual, and installing it removes this file (packaging/debian/postinst).
 # Nothing else; it accepts only version numbers.
 set -eu
 
@@ -22,15 +22,29 @@ if ! printf '%s' "$TO" | grep -Eq "$VERSION_RE" || ! printf '%s' "$SKIP" | grep 
     exit 2
 fi
 
+SKIP_FILE=/etc/apt/preferences.d/omnihook-skip
+# Versions skipped by an earlier "Go back" stay skipped (going back twice must
+# not bring the first problem version back). Read them before installing:
+# the package's postinst removes the file.
+KEEP=""
+if [ -f "$SKIP_FILE" ]; then
+    for v in $(sed -n 's/^Pin: version //p' "$SKIP_FILE"); do
+        if printf '%s' "$v" | grep -Eq "$VERSION_RE" && [ "$v" != "$SKIP" ]; then
+            KEEP="$KEEP $v"
+        fi
+    done
+fi
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get install -y --allow-downgrades --no-install-recommends \
     -o Dpkg::Options::=--force-confold "omnihook=$TO"
 
-cat > /etc/apt/preferences.d/omnihook-skip <<EOF
-# Written by OmniHook's "Go back to $TO" (Settings › About › Updates):
-# don't offer OmniHook $SKIP again. Installing a newer OmniHook removes this.
-Package: omnihook
-Pin: version $SKIP
-Pin-Priority: -1
-EOF
-echo "OmniHook $TO installed; $SKIP won't be offered again."
+{
+    echo "# Written by OmniHook's \"Go back\" (Settings › About › Updates): apt"
+    echo "# doesn't offer these OmniHook versions again. Installing a newer"
+    echo "# OmniHook (such as a fix release) removes this file."
+    for v in $KEEP $SKIP; do
+        printf '\nPackage: omnihook\nPin: version %s\nPin-Priority: -1\n' "$v"
+    done
+} > "$SKIP_FILE"
+echo "OmniHook $TO installed; skipped:$KEEP $SKIP"

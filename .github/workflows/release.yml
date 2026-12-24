@@ -47,8 +47,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          V="${GITHUB_REF_NAME#v}"
+          TITLE="OmniHook $V"
+          # 2.0.12.1: a fix release for 2.0.12, said so in the title
+          case "$V" in *.*.*.*) TITLE="$TITLE (fix for ${V%.*})" ;; esac
           gh release create "$GITHUB_REF_NAME" dist/*.deb dist/*.sha256 \
-            --title "OmniHook ${GITHUB_REF_NAME#v}" \
+            --title "$TITLE" \
             --notes "Built by GitHub Actions from ${GITHUB_SHA::7}. Check the download: \`sha256sum -c *.sha256\` and \`gh attestation verify omnihook_*.deb --repo ${GITHUB_REPOSITORY}\`."
 
   # The signed apt repository on GitHub Pages, so OmniHook updates arrive in

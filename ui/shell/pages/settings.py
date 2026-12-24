@@ -451,7 +451,10 @@ class SettingsPage(QWidget):
     # ── About ────────────────────────────────────────────────────────────────
     def _build_about(self):
         c = Card("About")
-        c.body.addWidget(label(f"OmniHook {__version__}", "title"))
+        from core.services.update_check import fix_of
+        c.body.addWidget(label(f"OmniHook {__version__}"
+                               + (f" · fix for {fix_of(__version__)}" if fix_of(__version__) else ""),
+                               "title"))
         made = label('A <a href="https://github.com/ProjectAfterHours" style="color: '
                      f'{palette().accent}; font-weight: 600; text-decoration: none">'
                      'ProjectAfterHours</a> production')
@@ -605,16 +608,15 @@ class SettingsPage(QWidget):
         new = u.newer if u is not None else None
         self._upd_get.setVisible(new is not None)
         if new is not None:
-            from core.services.update_check import current
+            from core.services.update_check import current, kind_note
+            what = f"OmniHook {new.version} is available; you have {current()}. " + kind_note(new.version)
             if new.apt:
                 self._upd_get.setText("Open Software Updater")
-                self._set_upd_note(f"OmniHook {new.version} is available; you have {current()}. "
-                                   "Software Updater installs it, with your other updates.")
+                self._set_upd_note(what + "Software Updater installs it, with your other updates.")
             else:
                 self._upd_get.setText(f"Get OmniHook {new.version}")
-                self._set_upd_note(f"OmniHook {new.version} is available; you have {current()}. "
-                                   "Get it opens its release page: download the .deb and open it "
-                                   "to install.")
+                self._set_upd_note(what + "Get it opens its release page: download the .deb and "
+                                   "open it to install.")
         elif u is not None and u.error:
             self._set_upd_note("Couldn't reach GitHub. Check your internet connection and try again.")
         elif u is not None and u.checked_at:

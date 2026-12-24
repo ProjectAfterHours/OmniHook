@@ -11,7 +11,17 @@ arrive in Ubuntu's **Software Updater**, signed with ProjectAfterHours' key.
 - `../omnihook-rollback` (in the package as `/usr/lib/omnihook/omnihook-rollback`):
   Settings › About › "Go back to X" runs it through `pkexec`. It installs the
   previous version, then writes `/etc/apt/preferences.d/omnihook-skip` so apt
-  doesn't offer the version you left; installing any OmniHook removes it.
+  doesn't offer the version you left (earlier skips are kept); installing
+  any OmniHook removes it.
+
+## Fix releases
+
+A fix for a release gets a fourth number: `2.0.12.1`, `2.0.12.2`. apt,
+GitHub and OmniHook all order it 2.0.12 < 2.0.12.1 < 2.0.13, so Software
+Updater offers it to everyone on 2.0.12, and to anyone who went back from
+2.0.12 (only 2.0.12 itself is skipped). OmniHook and the release title call it
+"a fix for 2.0.12". Don't use letters (`2.0.12-fix1`, `2.0.12~fix1`): apt
+orders some of those *below* 2.0.12.
 - `../apt-repo.sh` builds and signs the repository; the release workflow's
   `apt` job runs it on every release and publishes it with GitHub Pages.
 

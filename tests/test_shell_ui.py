@@ -1925,3 +1925,33 @@ def test_go_back_not_during_a_call(shell, qapp, monkeypatch):
 def test_no_go_back_without_an_earlier_version(shell, qapp, monkeypatch):
     w, st, s, _ = _settings_with_previous(shell, monkeypatch, prev="")
     assert s._upd_back.isHidden()
+
+
+def test_after_going_back_asks_for_a_report(shell, qapp, monkeypatch):
+    from core.services import update_check as uc
+    w, *_ = shell
+    sent, reported = [], []
+    monkeypatch.setattr(uc, "went_back_from", lambda: "9.9.9")
+    monkeypatch.setattr(uc, "asked_about", lambda v: sent.append(("asked", v)))
+    monkeypatch.setattr(w.notifier, "available", True, raising=False)
+    monkeypatch.setattr(w.notifier, "notify", lambda title, body, actions=None: sent.append(title) or 77)
+    w.ask_after_going_back()
+    assert ("asked", "9.9.9") in sent and "You went back from OmniHook 9.9.9" in sent
+    monkeypatch.setattr(w.pages["diagnostics"], "report_problem", lambda title="": reported.append(title))
+    w._on_notification_action(77, "default")
+    assert reported == ["Went back from 9.9.9"]
+
+
+def test_fix_release_named_in_settings(shell, qapp):
+    from core.services import update_check as uc
+    w, *_ = shell
+    s = w.pages["settings"]
+    w.updates._fetch = lambda: uc.Release("99.0.0.1", "u", "", apt=True)
+    s._upd_check.click()
+    assert "A fix for 99.0.0." in s._upd_note.text()
+
+
+def test_issue_title_carries_only_the_version():
+    from core.services import report
+    assert report.issue_url() == report.ISSUES
+    assert report.issue_url("Went back from 2.0.12") == report.ISSUES + "?title=Went%20back%20from%202.0.12"

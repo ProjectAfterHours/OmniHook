@@ -267,13 +267,13 @@ class DiagnosticsPage(QWidget):
     def copy_report(self):
         QGuiApplication.clipboard().setText(self.safe_report())
 
-    def report_problem(self):
+    def report_problem(self, title: str = ""):
         from PyQt6.QtCore import QUrl
         from PyQt6.QtGui import QDesktopServices
         from core.services import report
         path = report.save(self.safe_report())
         logging.getLogger(__name__).info("Problem report saved (%d bytes)", path.stat().st_size)
-        QDesktopServices.openUrl(QUrl(report.ISSUES))
+        QDesktopServices.openUrl(QUrl(report.issue_url(title)))
         from ui.shell.components.toast import show_toast
         show_toast(self, f"Report saved as ~/{path.name}.\nAttach it to the GitHub issue that "
                          "just opened, and say what happened.")

@@ -48,12 +48,13 @@ def apt_source_installed() -> bool:
     return os.path.exists(APT_SOURCE)
 
 
-def from_packages(text: str) -> Optional[Release]:
-    """The newest omnihook in an apt Packages list."""
+def from_packages(text: str, skip=()) -> Optional[Release]:
+    """The newest omnihook in an apt Packages list, leaving out skipped ones."""
     best = None
     for block in text.split("\n\n"):
         fields = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
-        if fields.get("Package") == "omnihook" and parse(fields.get("Version", "")):
+        if (fields.get("Package") == "omnihook" and parse(fields.get("Version", ""))
+                and fields["Version"] not in skip):
             if best is None or parse(fields["Version"]) > parse(best):
                 best = fields["Version"]
     if best is None:
@@ -69,7 +70,28 @@ def current() -> str:
 
 
 def parse(v: str) -> tuple[int, ...]:
-    return tuple(int(p) for p in re.findall(r"\d+", (v or "").lstrip("v"))[:3])
+    """"2.0.12" → (2, 0, 12, 0); "2.0.12.1" (a fix for 2.0.12) → (2, 0, 12, 1).
+    Compared as numbers: 2.0.12 < 2.0.12.1 < 2.0.13, and 2.1.99 < 2.1.100."""
+    parts = [int(p) for p in re.findall(r"\d+", (v or "").lstrip("v"))[:4]]
+    return tuple(parts + [0] * (4 - len(parts))) if parts else ()
+
+
+def fix_of(v: str) -> str:
+    """"2.0.12.1" → "2.0.12" (the version it fixes); "" for an ordinary release."""
+    p = parse(v)
+    return ".".join(str(n) for n in p[:3]) if p and p[3] else ""
+
+
+def kind_note(v: str) -> str:
+    """"A fix for 2.0.12. " for a fix release, "" otherwise: said first."""
+    base = fix_of(v)
+    return f"A fix for {base}. " if base else ""
+
+
+def describe(v: str) -> str:
+    """"OmniHook 2.0.13", or "OmniHook 2.0.12.1, a fix for 2.0.12"."""
+    base = fix_of(v)
+    return f"OmniHook {v}, a fix for {base}" if base else f"OmniHook {v}"
 
 
 def is_newer(remote: str, local: str = "") -> bool:
@@ -103,7 +125,7 @@ def fetch_latest() -> Optional[Release]:
         try:
             req = urllib.request.Request(APT_PACKAGES, headers=headers)
             with urllib.request.urlopen(req, timeout=TIMEOUT_S) as r:
-                rel = from_packages(r.read().decode("utf-8", "replace"))
+                rel = from_packages(r.read().decode("utf-8", "replace"), skipped_versions())
             if rel is not None:
                 return rel
         except Exception as e:
@@ -127,14 +149,33 @@ ROLLBACK = "/usr/lib/omnihook/omnihook-rollback"      # packaging/omnihook-rollb
 SKIP_FILE = "/etc/apt/preferences.d/omnihook-skip"    # it writes this
 
 
-def skipped_version() -> str:
-    """The version "Go back" told apt to skip, or ""."""
+def skipped_versions() -> list[str]:
+    """Every version "Go back" told apt to skip (oldest first)."""
     try:
         with open(SKIP_FILE) as f:
-            m = re.search(r"^Pin:\s*version\s+(\S+)", f.read(), re.M)
-        return m.group(1) if m else ""
+            return re.findall(r"^Pin:\s*version\s+(\S+)", f.read(), re.M)
     except OSError:
+        return []
+
+
+def skipped_version() -> str:
+    """The version most recently gone back from, or ""."""
+    s = skipped_versions()
+    return s[-1] if s else ""
+
+
+def went_back_from() -> str:
+    """The version "Go back" left, if it's newer than this one and we haven't
+    asked about it yet: OmniHook asks once what went wrong."""
+    newer = [v for v in skipped_versions() if parse(v) > parse(__version__)]
+    if not newer:
         return ""
+    v = max(newer, key=parse)
+    return "" if load_pref("go_back_asked", "") == v else v
+
+
+def asked_about(version: str) -> None:
+    save_pref("go_back_asked", version)
 
 
 def available_versions(run=None) -> list[str]:
@@ -221,7 +262,7 @@ class UpdateCheck(QObject):
     @property
     def newer(self) -> Optional[Release]:
         rel = self.latest
-        if rel is None or not is_newer(rel.version) or rel.version == skipped_version():
+        if rel is None or not is_newer(rel.version) or rel.version in skipped_versions():
             return None                    # a version you went back from isn't "available"
         return rel
 
