@@ -170,7 +170,7 @@ class ShellWindow(QWidget):
             self._installed_timer.start()
         # Charging: Bluetooth only gives the battery level; adb (Phone
         # screen's connection, USB or Wi-Fi) says whether it's on a charger.
-        self._charging_timer = QTimer(self, interval=60_000)
+        self._charging_timer = QTimer(self, interval=5 * 60_000)   # safety net only
         self._charging_timer.timeout.connect(self.check_charging)
         self.ctx = ShellContext(state=state, contacts=contacts, cfg=cfg,
                                 dial=self._dial, command=self.command,
@@ -610,16 +610,18 @@ class ShellWindow(QWidget):
             return
         screen.charging.connect(self._on_charging)
         self.state.changed.connect(lambda name: name == "connection" and self.check_charging())
-        screen.changed.connect(lambda: self.check_charging(probe=False))   # reachable now (or not)
+        screen.watch_charging()                 # listeners: plugged in / charger changes, at once
+        from PyQt6.QtWidgets import QApplication
+        app = QApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(screen.stop_watching)
         self._charging_timer.start()
         QTimer.singleShot(3_000, self.check_charging)
 
     def check_charging(self, probe: bool = True):
-        """probe: also ask adb whether the phone is there. Phone screen only
-        checks while its page or the Dialer is open, so without this a phone
-        plugged in while you're on another page would never be noticed. (Its
-        answer comes back through screen.changed, which calls this without
-        probing, so it doesn't ask again in a loop.)"""
+        """The safety net behind Phone screen's listeners (every 5 minutes, and
+        when the phone connects over Bluetooth). probe: also ask adb whether the
+        phone is there, in case a listener missed it."""
         screen = self._phone_screen()
         if screen is None:
             return

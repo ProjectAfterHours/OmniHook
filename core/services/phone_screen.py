@@ -249,6 +249,12 @@ class PhoneScreen(QObject):
         self._busy = False
         self.proc: Optional[QProcess] = None
         self._checked.connect(self._on_checked)
+        # Listeners (watch_charging): adb's device watch, and the phone's
+        # battery events. Both sit idle until something changes.
+        self._devices_proc: Optional[QProcess] = None
+        self._battery_proc: Optional[QProcess] = None
+        self._battery_serial = ""
+        self._watching = False
 
     @property
     def is_open(self) -> bool:
@@ -418,6 +424,73 @@ class PhoneScreen(QObject):
         QProcess.startDetached("adb", ["-s", self.status.serial, "shell", self.OPEN_PHONE_APP])
         logger.info("Phone screen: opened the Phone app for voicemail")
         return True
+
+    # ── listeners ──
+    # `adb track-devices` prints whenever a phone connects or disconnects (USB
+    # or Wi-Fi): then Phone screen checks again, at once. While adb reaches the
+    # phone, `logcat -b events battery_status` prints a line each time charging
+    # starts or stops (-T 1: from now on): then the charging state is read.
+    # Only battery events are asked for; nothing else from the phone's log.
+    BATTERY_EVENTS = ["logcat", "-b", "events", "-v", "raw", "-T", "1", "battery_status:I", "*:S"]
+    RESTART_MS = 5_000
+
+    def watch_charging(self) -> None:
+        if self._watching:
+            return
+        self._watching = True
+        self._start_devices_watch()
+        self.changed.connect(self._follow_battery)
+        self._follow_battery()
+
+    def stop_watching(self) -> None:
+        self._watching = False
+        for p in (self._devices_proc, self._battery_proc):
+            if p is not None and p.state() != QProcess.ProcessState.NotRunning:
+                p.kill()
+                p.waitForFinished(1000)
+        self._devices_proc = self._battery_proc = None
+        self._battery_serial = ""
+
+    def _start_devices_watch(self):
+        from PyQt6.QtCore import QTimer
+        if not self._watching or not shutil.which("adb"):
+            return
+        p = QProcess(self)
+        p.readyReadStandardOutput.connect(lambda: (p.readAllStandardOutput(), self.refresh()))
+        p.finished.connect(lambda *_: self._watching and QTimer.singleShot(
+            self.RESTART_MS, self._start_devices_watch))
+        self._devices_proc = p
+        p.start("adb", ["track-devices"])
+
+    def _follow_battery(self):
+        """Listen to the reachable phone's battery events (and stop when it isn't)."""
+        from PyQt6.QtCore import QTimer
+        serial = self.status.serial if self.reachable else ""
+        if serial == self._battery_serial:
+            return
+        old, self._battery_proc, self._battery_serial = self._battery_proc, None, serial
+        if old is not None and old.state() != QProcess.ProcessState.NotRunning:
+            old.kill()
+        if not serial or not self._watching:
+            self.charging.emit(None)
+            return
+        p = QProcess(self)
+
+        def on_line():
+            p.readAllStandardOutput()
+            self.read_charging()
+
+        def on_end(*_):
+            if self._battery_proc is p:              # dropped by itself: try again
+                self._battery_proc, self._battery_serial = None, ""
+                if self._watching:
+                    QTimer.singleShot(self.RESTART_MS, self._follow_battery)
+
+        p.readyReadStandardOutput.connect(on_line)
+        p.finished.connect(on_end)
+        self._battery_proc = p
+        p.start("adb", ["-s", serial, *self.BATTERY_EVENTS])
+        self.read_charging()                            # the state right now
 
     def read_charging(self) -> None:
         """In the background; the answer comes as the charging signal. Unknown

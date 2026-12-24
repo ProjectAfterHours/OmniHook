@@ -2110,3 +2110,30 @@ def test_charging_check_asks_adb_when_phone_screen_isnt_open(shell, qapp, monkey
     assert asked == [1]
     w.check_charging(probe=False)                          # Phone screen's own answer: no loop
     assert asked == [1]
+
+
+def test_battery_listener_follows_the_reachable_phone(qapp, monkeypatch):
+    from PyQt6.QtCore import QProcess
+    from core.services import phone_screen as ps
+    started, reads, seen = [], [], []
+    monkeypatch.setattr(QProcess, "start", lambda self, prog, args: started.append([prog, *args]))
+    s = ps.PhoneScreen(checker=lambda **k: ps.Status())
+    monkeypatch.setattr(s, "read_charging", lambda: reads.append(1))
+    monkeypatch.setattr(s, "_start_devices_watch", lambda: None)
+    s.charging.connect(seen.append)
+    s.status = ps.Status(state=ps.READY, serial="S1")
+    s.watch_charging()
+    assert started[-1][:3] == ["adb", "-s", "S1"] and "battery_status:I" in started[-1]
+    assert reads == [1]                                   # the state right now
+    s.changed.emit()                                      # same phone: no new listener
+    assert len(started) == 1
+    s.status = ps.Status(state=ps.NO_TOOLS)               # gone: stop, and unknown
+    s.changed.emit()
+    assert seen[-1] is None
+    s.stop_watching()
+
+
+def test_battery_events_are_the_only_log_read():
+    from core.services import phone_screen as ps
+    ev = ps.PhoneScreen.BATTERY_EVENTS
+    assert ev[:3] == ["logcat", "-b", "events"] and ev[-2:] == ["battery_status:I", "*:S"]
