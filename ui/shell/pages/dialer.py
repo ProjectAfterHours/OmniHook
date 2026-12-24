@@ -159,8 +159,8 @@ class DialerPage(QWidget):
         self.vm_call.clicked.connect(self.call_voicemail)
         self.vm_open = QPushButton("Voicemail on phone")
         self.vm_open.setProperty("kind", "chip")
-        self.vm_open.setToolTip("Opens the Phone app in Phone screen: tap Voicemail to see "
-                                "the list and transcripts")
+        self.vm_open.setToolTip("Opens your phone's Phone app in Phone screen: tap Voicemail "
+                                "to see the list and transcripts")
         self.vm_open.clicked.connect(self.open_voicemail)
         for b in (self.vm_call, self.vm_open):
             b.setCursor(Qt.CursorShape.PointingHandCursor)

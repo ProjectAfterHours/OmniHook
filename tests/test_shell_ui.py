@@ -2054,7 +2054,7 @@ def test_phone_app_opened_on_call_history(monkeypatch):
     monkeypatch.setattr(screen, "open", lambda: None)
     screen.status = ps.Status(state=ps.READY, serial="S1")
     assert screen.show_phone_app()
-    assert started == [["adb", "-s", "S1", "shell", "am", "start", "-a", "android.intent.action.VIEW",
-                        "-t", "vnd.android.cursor.dir/calls"]]
+    assert started == [["adb", "-s", "S1", "shell", ps.PhoneScreen.OPEN_PHONE_APP]]
+    assert "telecom get-default-dialer" in ps.PhoneScreen.OPEN_PHONE_APP   # the default Phone app
     screen.status = ps.Status(state=ps.NO_TOOLS)
     assert not screen.show_phone_app()

@@ -383,17 +383,21 @@ class PhoneScreen(QObject):
         if self.proc is not None:
             self._tail = (self._tail + bytes(self.proc.readAll()).decode("utf-8", "replace"))[-2000:]
 
+    # The phone's default Phone app (any brand), opened as from its icon.
+    # Not Android's "show call history" request: on a Pixel, Google Contacts
+    # answers that one. Phone apps don't offer a link to their Voicemail tab,
+    # so this opens the app and the user taps Voicemail.
+    OPEN_PHONE_APP = ('d=$(telecom get-default-dialer); '
+                      'a=$(cmd package resolve-activity --brief -c android.intent.category.LAUNCHER "$d" '
+                      '| tail -n 1); am start -n "$a"')
+
     def show_phone_app(self) -> bool:
-        """The phone's own Phone app, on its call history (Voicemail is the
-        tab beside it), in the Phone screen window. Any phone brand: it asks
-        Android for "the call history", not a particular app."""
+        """The phone's Phone app in the Phone screen window (tap Voicemail)."""
         if self.status.state not in (READY, OPEN) or not self.status.serial:
             return False
         if not self.is_open:
             self.open()
-        QProcess.startDetached("adb", ["-s", self.status.serial, "shell", "am", "start",
-                                       "-a", "android.intent.action.VIEW",
-                                       "-t", "vnd.android.cursor.dir/calls"])
+        QProcess.startDetached("adb", ["-s", self.status.serial, "shell", self.OPEN_PHONE_APP])
         logger.info("Phone screen: opened the Phone app for voicemail")
         return True
 
